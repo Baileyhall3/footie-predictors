@@ -71,15 +71,6 @@ export const leaderboardStore = {
       state.loading = true
       state.error = null
 
-      // const currentGroup = groupsStore.currentGroup
-      // const currentGameweek = predictionsStore.currentGameweek
-
-      // if (currentGroup?.id === groupId && 
-      //   currentGameweek?.id === gameweekId && 
-      //   state.gameweekScores.length > 0) {
-      //   return { data: state.gameweekScores, error: null }
-      // }
-
       const { data, error } = await leaderboardService.getGameweekScores(groupId, gameweekId)
 
       if (error) throw error

@@ -102,6 +102,25 @@
                 </button>
               </router-link>
             </RoundedContainer>
+
+            <RoundedContainer v-if="prevGwLeaderboard.length && !activeGameweek?.is_locked && currentUserPrevGameweekData" collapsable>
+              <template #header>
+                <h3 class="text-xl font-semibold">
+                  <router-link 
+                      :to="`/gameweek/${prevGameweek?.id}`" 
+                      class="text-blue-600 hover:underline"
+                  >
+                      Previous Gameweek
+                  </router-link>
+                </h3>
+              </template>
+              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <StatRow icon="📈" label="Position" :value="currentUserPrevGameweekData.position" />
+                <StatRow icon="🔥" label="Total Points" :value="currentUserPrevGameweekData.total_points" />
+                <StatRow icon="✅" label="Correct Results" :value="currentUserPrevGameweekData.total_correct_results" />
+                <StatRow icon="🎯" label="Correct Scores" :value="currentUserPrevGameweekData.total_correct_scores" />
+              </div>
+            </RoundedContainer>
   
             <template v-if="activeGameweek && activeGameweek?.is_finished && Object.keys(gameweekWinner).length > 0">
               <GameweekWinnerCard 
@@ -417,9 +436,12 @@ const deleteConfirmTitle = ref<string>('');
 const deleteConfirmText = ref<string>('Confirm');
 const groupOwner = ref<{ id: string, username: string }>();
 const activeGameweek = ref<Gameweek>();
+const prevGameweek = ref<Gameweek | undefined>(undefined);
+const currentUserPrevGameweekData = ref<GwLeaderboardEntry>();
 const groupExists = ref<boolean>(true);
 const gameweekWinner = ref({});
 const gwLeaderboard = ref<Array<LeaderboardEntry>>([]);
+const prevGwLeaderboard = ref<Array<LeaderboardEntry>>([]);
 const gwLeaderboardLastUpdated = ref<Date | null>();
 const currentLeader = ref<GwLeaderboardEntry>();
 const currentUserGameweekData = ref<GwLeaderboardEntry>();
@@ -481,6 +503,9 @@ const fetchAllData = async () => {
 
     
     activeGameweek.value = gameweeksData.find(x => x.is_active);
+    if (activeGameweek.value && gameweeksData.length > 1) {
+      prevGameweek.value = gameweeksData.find(x => x.week_number === activeGameweek.value.week_number - 1);
+    }
     if (activeGameweek.value && Object.keys(activeGameweek.value).length > 0) {
       // Fetch both matches and predictions
       const [{ data: matchData }, { data: predictionsData }] = await Promise.all([
@@ -695,6 +720,14 @@ async function getLeaderboard() {
     
     if (gwLeaderboard.value.length > 0) {
       gwLeaderboardLastUpdated.value = gwLeaderboard.value[0].updated_at ? new Date(gwLeaderboard.value[0].updated_at) : null;
+    }
+
+    if (prevGameweek.value) {
+      // Fetch previous gameweek leaderboard
+      const { data: prevScoresData, error: prevScoresError } = await leaderboardStore.fetchGameweekScores(groupId.value, prevGameweek.value.id);
+      if (prevScoresError) throw new Error('Failed to load previous gameweek leaderboard');
+      prevGwLeaderboard.value = prevScoresData || [];
+      currentUserPrevGameweekData.value = prevGwLeaderboard.value.find(x => x.user_id == userStore.user?.id);
     }
   }
 

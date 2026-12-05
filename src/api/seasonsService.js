@@ -107,7 +107,7 @@ export const seasonsService = {
     /**
     * Get all associated gameweeks with a season
     * @param {string} seasonId - Season ID
-    * @returns {Promise<{data: Object, error: Object}>}
+    * @returns {Promise<{data: Array, error: Object}>}
     */
     async getSeasonGameweeks(seasonId) {
         try {
