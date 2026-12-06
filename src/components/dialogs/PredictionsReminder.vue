@@ -36,9 +36,8 @@
 import { Dialog } from '../UI';
 import { ref } from 'vue';
 import UsernameDisplay from '../UI/UsernameDisplay.vue';
-import { CreatedNotification, notificationsService } from '../../api/notificationsService';
+import { notifySelectedUsers, predictionsReminder } from '../../api/actions';
 import { Gameweek } from '../../types';
-import DateUtils from '../../utils/dateUtils';
 import { toast } from "vue3-toastify";
 import "vue3-toastify/dist/index.css";
 
@@ -64,21 +63,7 @@ async function sendNotification() {
         isSending.value = true;
 
         const userIds: string[] = props.groupMembers.map(x => x.user_id);
-        const notif: CreatedNotification = {
-            group_id: props.groupId,
-            template_data: {
-                header: 'Predictions Reminder',
-                content: `You have not submitted all predictions for gameweek <b>${props.gameweek.week_number}</b>.<br> The deadline is <b>${DateUtils.toFullDateTime(props.gameweek.deadline)}</b>. Go make your predictions now!`,
-                link_text: 'View Gameweek'
-            },
-            type: 'predictions_reminder',
-            priority: 'warning',
-            link: `/gameweek/${props.gameweek.id}`,
-            expires_at: props.gameweek.deadline,
-            gameweek_id: props.gameweek.id
-        }
-
-        const { error } = await notificationsService.notifySelectedUsers(notif, userIds);
+        const { error } = await notifySelectedUsers(predictionsReminder(props.groupId, props.gameweek), userIds);
         if (error) {
             errorMsg.value = error;
             throw new Error;

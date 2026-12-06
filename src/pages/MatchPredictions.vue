@@ -156,7 +156,7 @@
               <template #header>
                 <h3 class="text-xl font-semibold justify-center">
                   {{ userPred.username }}
-                  <span v-if="userPred.username === userStore.userProfile?.username" class="text-sm bg-green-100 text-green-800 px-2 py-0.5 rounded-full">You</span>
+                  <span v-if="userPred.username === myProfileDs.currentRecord?.username" class="text-sm bg-green-100 text-green-800 px-2 py-0.5 rounded-full">You</span>
                 </h3>
               </template>
             </ScoreCard2>
@@ -165,205 +165,137 @@
       </template>
 </template>
 
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const matchDs = getDataObjectById<any>(DO.match)!;
+const predictionsDs = getDataObjectById<any>(DO.predictions)!;
+const myProfileDs = getDataObjectById<any>(DO.myProfile)!;
+</script>
+
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { gameweeksService } from '../api/gameweeksService';
 import { userStore } from '../store/userStore';
 import LoadingScreen from '../components/LoadingScreen.vue';
-import SearchBar from '../components/UI/SearchBar.vue';
 import { EyeIcon, FunnelIcon as FunnelIconOutline } from "@heroicons/vue/24/outline";
-import { EyeIcon as EyeIconSolid, FunnelIcon, EllipsisVerticalIcon, LinkIcon } from "@heroicons/vue/24/solid";
+import { EyeIcon as EyeIconSolid, FunnelIcon } from "@heroicons/vue/24/solid";
 import DataGrid from '../components/UI/grid/DataGrid.vue';
 import GridCol from '../components/UI/grid/GridCol.vue';
 import UsernameDisplay from '../components/UI/UsernameDisplay.vue';
-import { predictionsService } from '../api/predictionsService';
-import { Match, Prediction } from '../types';
+import type { Prediction } from '../types';
 import ScoreCard2 from '../components/ScoreCard2.vue';
 import { getPredictionColor } from '../utils/sharedFunctions';
 import Lookup from '../components/UI/Lookup.vue';
 import type { LookupOption } from '../components/UI/Lookup.vue';
-import CollapseButton from '../components/UI/CollapseButton.vue';
 import PageHeader from '../components/PageHeader.vue';
-import { copyPageLink } from '../utils/sharedFunctions';
-import Dropdown from "../components/UI/Dropdown.vue";
 import DoesNotExist from '../components/DoesNotExist.vue';
 import GroupMobileHeader from '../components/nav/GroupMobileHeader.vue';
 import { useLayout } from '../shared';
 import MatchPredictionsActionItems from '../components/UI/actionItems/MatchPredictions.vue';
+import { ensureGroup, ensureScope, isScopeLoaded, scopeFor } from '../api/dataObjectStore';
 
 const route = useRoute();
+const { isMobileNav } = useLayout();
 
-const { isMobileNav, isMobile } = useLayout();
-
-const loading = ref<boolean>(true);
-const matchId = ref<string>();
-const match = ref<Match>();
 const error = ref<string>();
-const groupMembersLength = ref<number>(0);
-const matchIsFinished = ref<boolean>(false);
 const searchString = ref<string>('');
 const correctScoresOnly = ref<boolean>(false);
-const correctResultsOnly = ref<boolean>(false);
-const gridPredictionsData = ref<Array<Prediction>>();
-const originalPredictionsData = ref<Array<Prediction>>();
 const hideGridFilterRow = ref<boolean>(true);
-const currentOption = ref<LookupOption>();
+const currentOption = ref<LookupOption | null>();
 const optionsLkp = ref<Array<LookupOption>>([
   { id: 0, name: "Home Win", selected: false },
   { id: 1, name: "Away Win", selected: false },
   { id: 2, name: "Draw", selected: false },
 ]);
-const userMatchPrediction = ref<Prediction>();
-const isCollapsed = ref<boolean>(false);
-const gameweek = ref<{id: string, week_number: number, group_id: string}>();
-const matchExists = ref<boolean>(true);
 
-let correctScoreCount = 0;
-let correctResultCount = 0;
-let mostCommonPrediction = '';
+const matchId = computed(() => String(route.params.id || route.query.id || ''));
 
-onMounted(async () => {
-    await fetchMatchData();
+// The match (with my prediction) and everyone's predictions for it, together.
+watch(matchId, (id) => {
+  if (!id) return;
+  ensureScope(DO.match, scopeFor.match(id));
+  ensureScope(DO.predictions, scopeFor.matchPredictions(id));
+}, { immediate: true });
+
+const matchLoaded = computed(() => isScopeLoaded(DO.match, scopeFor.match(matchId.value).key));
+const predictionsLoaded = computed(() => isScopeLoaded(DO.predictions, scopeFor.matchPredictions(matchId.value).key));
+const loading = computed(() => !matchLoaded.value || !predictionsLoaded.value);
+
+const match = computed(() => matchLoaded.value ? matchDs.currentRecord : undefined);
+const matchExists = computed(() => !matchLoaded.value || !!match.value);
+const gameweek = computed(() => match.value
+  ? { id: match.value.gameweek_id, week_number: match.value.week_number, group_id: match.value.group_id }
+  : undefined
+);
+
+// Prefetch the group for the back navigation / action items.
+watch(() => match.value?.group_id, groupId => { if (groupId) ensureGroup(groupId); });
+
+const matchIsFinished = computed(() => match.value?.final_home_score != null && match.value?.final_away_score != null);
+
+const originalPredictionsData = computed<Prediction[]>(() => predictionsLoaded.value ? predictionsDs.data : []);
+const groupMembersLength = computed(() => originalPredictionsData.value.length);
+const userMatchPrediction = computed(() => originalPredictionsData.value.find(x => x.user_id === userStore.user?.id));
+
+const outcome = (home: number, away: number) => home > away ? 'home' : away > home ? 'away' : 'draw';
+
+const correctScoreCount = computed(() => originalPredictionsData.value.filter(p =>
+  p.predicted_home_score === p.final_home_score && p.predicted_away_score === p.final_away_score
+).length);
+
+const correctResultCount = computed(() => originalPredictionsData.value.filter(p =>
+  outcome(p.predicted_home_score, p.predicted_away_score) === outcome(p.final_home_score, p.final_away_score)
+).length);
+
+const mostCommonPrediction = computed(() => {
+  const freqMap: Record<string, number> = {};
+  for (const p of originalPredictionsData.value) {
+    const key = `${p.predicted_home_score}-${p.predicted_away_score}`;
+    freqMap[key] = (freqMap[key] || 0) + 1;
+  }
+  const sorted = Object.entries(freqMap).sort((a, b) => b[1] - a[1]);
+  return sorted.length > 0 ? sorted[0][0] : null;
 });
 
-async function fetchMatchData() {
-  try {
-    loading.value = true;
-    matchId.value = route.params.id || route.query.id;
+/** Predictions shown in the grid / list after the search, "correct scores" and outcome filters. */
+const gridPredictionsData = computed(() => {
+  let list = originalPredictionsData.value;
 
-    const { data: matchData, error } = await gameweeksService.getMatchById(matchId.value);
-    
-    if (matchData[0] === undefined) {
-      matchExists.value = false;
-      loading.value = false;
-      return;
-    }
-    if (error) throw new Error('Failed to load match');
-    match.value = matchData[0];
-    gameweek.value = matchData[0].gameweek;
-    
-    matchIsFinished.value = matchData[0].final_home_score !== null && matchData[0].final_away_score !== null ? true : false;
-
-    const { data: predictionsData, error: predictionsError } = await predictionsService.getMatchPredictionsUsingView(matchId.value);
-    if (predictionsError) throw new Error('Failed to load match predictions');
-    gridPredictionsData.value = predictionsData || [];
-    originalPredictionsData.value = predictionsData || [];
-    if (predictionsData.length > 0) {
-      const userPredction = predictionsData.find(x => x.user_id === userStore.userProfile?.id);
-      if (userPredction) {
-        userMatchPrediction.value = userPredction;
-      }
-    }
-    
-    groupMembersLength.value = predictionsData?.length;
-    
-    await fetchUserPredictions(null, false, gridPredictionsData.value);
-
-  } catch (err) {
-    console.error('Error fetching match data:', err);
-  } finally {
-    loading.value = false;
+  const query = searchString.value.trim().toLowerCase();
+  if (query) {
+    list = list.filter(x => x.username.toLowerCase().includes(query));
   }
-}
-
-async function fetchUserPredictions(
-  searchQuery: string | null = null, 
-  skipCalculations: boolean = false, 
-  predictionsData?: Prediction[]
-) {
-  try {
-    loading.value = true;
-
-    predictionsData = predictionsData ?? originalPredictionsData.value;
-
-    if (!skipCalculations) {
-      calculatePredictionsStats(predictionsData);
-    }
-    
-    if (searchQuery) {
-      gridPredictionsData.value = predictionsData.filter(x => x.username.toLowerCase().includes(searchQuery));
-    } 
-    if (correctScoresOnly.value) {
-      gridPredictionsData.value = predictionsData.filter(x => 
-        x.predicted_home_score === match.value?.final_home_score && 
-        x.predicted_away_score === match.value?.final_away_score
-      );
-    }
-    if (correctResultsOnly.value) {
-
-    }
-    if (!searchQuery && !correctScoresOnly.value) {
-      gridPredictionsData.value = predictionsData
-    }
-  } catch(err) {
-    console.error('Error fetching prediction data:', err);
-  } finally {
-    loading.value = false;
+  if (correctScoresOnly.value) {
+    list = list.filter(x =>
+      x.predicted_home_score === match.value?.final_home_score &&
+      x.predicted_away_score === match.value?.final_away_score
+    );
   }
-}
-
-function calculatePredictionsStats(predictions: Prediction[]) {
-    const freqMap = {};
-    
-    predictions.forEach(prediction => {
-        const predictedHome = prediction.predicted_home_score;
-        const predictedAway = prediction.predicted_away_score;
-        const actualHome = prediction.final_home_score;
-        const actualAway = prediction.final_away_score;
-
-        // Exact score
-        if (predictedHome === actualHome && predictedAway === actualAway) {
-            correctScoreCount ++ 
-        }
-
-        const predictedWinner = predictedHome > predictedAway ? "home" : predictedAway > predictedHome ? "away" : "draw";
-        const actualWinner = actualHome > actualAway ? "home" : actualAway > actualHome ? "away" : "draw";
-
-        // Correct result
-        if (predictedWinner === actualWinner) {
-            correctResultCount ++
-        }
-
-        const key = `${prediction.predicted_home_score}-${prediction.predicted_away_score}`;
-        freqMap[key] = (freqMap[key] || 0) + 1;
-    });
-
-    const sorted = Object.entries(freqMap).sort((a, b) => b[1] - a[1]);
-    mostCommonPrediction = sorted.length > 0 ? sorted[0][0] : null;
-}
+  switch (currentOption.value?.name) {
+    case "Home Win":
+      list = list.filter(x => x.predicted_home_score > x.predicted_away_score);
+      break;
+    case "Away Win":
+      list = list.filter(x => x.predicted_home_score < x.predicted_away_score);
+      break;
+    case "Draw":
+      list = list.filter(x => x.predicted_home_score === x.predicted_away_score);
+      break;
+  }
+  return list;
+});
 
 function toggleCorrectScores() {
   correctScoresOnly.value = !correctScoresOnly.value;
-  fetchUserPredictions(null, true);
 }
 
-function toggleCorrectResults() {
-  correctResultsOnly.value = !correctResultsOnly.value;
-  fetchUserPredictions(null, true);
+function handleSearchQuery(searchQuery: string) {
+  searchString.value = searchQuery;
 }
 
-async function handleSearchQuery(searchQuery: string) {
-    searchString.value = searchQuery;
-    fetchUserPredictions(searchQuery.toLowerCase(), true)
-}
-
-async function setCurrentOption(option: LookupOption) {
+function setCurrentOption(option: LookupOption | null) {
   currentOption.value = option;
-  gridPredictionsData.value = originalPredictionsData.value;
-
-  if (option) {
-    switch (option.name) {
-      case "Home Win" :
-        gridPredictionsData.value = gridPredictionsData.value?.filter(x => x.predicted_home_score > x.predicted_away_score);
-        break;
-      case "Away Win" :
-        gridPredictionsData.value = gridPredictionsData.value?.filter(x => x.predicted_home_score < x.predicted_away_score);
-        break;
-      case "Draw" :
-        gridPredictionsData.value = gridPredictionsData.value?.filter(x => x.predicted_home_score === x.predicted_away_score);
-        break;
-    }
-  }
 }
 </script>

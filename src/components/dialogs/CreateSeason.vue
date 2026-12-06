@@ -89,7 +89,7 @@ import { ref, computed } from 'vue';
 import { toast } from "vue3-toastify";
 import "vue3-toastify/dist/index.css";
 import { useRoute, useRouter } from "vue-router";
-import { seasonsService } from '../../api/seasonsService';
+import { createSeason as createSeasonAction } from '../../api/actions';
 import type { Group } from '../../types';
 import CompetitionLookup from '../UI/input/CompetitionLookup.vue';
 
@@ -161,7 +161,7 @@ const createSeason = async () => {
   isSubmitting.value = true;
   
   try {
-    const { data: newSeason, error } = await seasonsService.createSeason(seasonData.value);
+    const { data: newSeason, error } = await createSeasonAction(seasonData.value);
 
     if (error) { throw error; }
 

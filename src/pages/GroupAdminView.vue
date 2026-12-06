@@ -27,7 +27,7 @@
                     <RoundedContainer v-else>
                         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-4">
                             <h3 class="text-2xl font-semibold">Members' Submitted Predictions</h3>
-                            <SearchBar2 v-model="memberSearchQuery" @update:model-value="handleSearchQuery" placeholder="Search for member..." />
+                            <SearchBar2 v-model="memberSearchQuery" placeholder="Search for member..." />
                         </div>
                         <div class="flex gap-2 flex-wrap mb-4">
                             <!-- Example filter buttons -->
@@ -177,11 +177,19 @@
     <PredictionsReminder :groupMembers="unsubmittedMembers" :groupId="group?.id" :gameweek="activeGameweek" ref="reminderDialog" />
 </template>
 
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const groupDs = getDataObjectById<any>(DO.group)!;
+const seasonGameweeksDs = getDataObjectById<any>(DO.seasonGameweeks)!;
+const memberPredictionStatusDs = getDataObjectById<any>(DO.memberPredictionStatus)!;
+const groupNotificationPreferencesDs = getDataObjectById<any>(DO.groupNotificationPreferences)!;
+</script>
+
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue';
-import { useRoute, useRouter } from "vue-router";
-import { groupsService } from '../api/groupsService';
-import { Gameweek, Group } from '../types';
+import { ref, computed, watch } from 'vue';
+import { useRoute } from "vue-router";
 import NoAccess from '../components/NoAccess.vue';
 import LoadingScreen from '../components/LoadingScreen.vue';
 import { Tab, Tabs, RoundedContainer } from '../components/UI';
@@ -191,120 +199,79 @@ import { SearchBar2 } from '../components/UI/input';
 import { ExclamationTriangleIcon } from '@heroicons/vue/24/outline';
 import { Send } from 'lucide-vue-next'; 
 import PredictionsReminder from '../components/dialogs/PredictionsReminder.vue';
-import { gameweeksService } from '../api/gameweeksService';
-import { notificationsService } from '../api/notificationsService';
 import DataGrid from '../components/UI/grid/DataGrid.vue';
 import GridCol from '../components/UI/grid/GridCol.vue';
 import { userStore } from '../store/userStore';
 import { BellIcon, BellSlashIcon } from '@heroicons/vue/24/solid';
 import GroupMobileHeader from '../components/nav/GroupMobileHeader.vue';
 import { useLayout } from '../shared';
+import { ensureActiveSeason, ensureGroup, ensureScope, isScopeLoaded, scopeFor } from '../api/dataObjectStore';
 
 type MemberFilter = 'all' | 'submitted' | 'unsubmitted'
 
 interface UserPreferences {
-    admin_announcement: boolean;
-    gameweek_created: boolean;
-    gameweek_deadline: boolean;
-    gameweek_finished: boolean;
-    predictions_reminder: boolean;
+    admin_announcement?: boolean;
+    gameweek_created?: boolean;
+    gameweek_deadline?: boolean;
+    gameweek_finished?: boolean;
+    predictions_reminder?: boolean;
     user_id: string;
     username: string;
     profile_picture_url: string;
     bg_colour: string;
 }
 
-const isLoading = ref<boolean>(false);
-const group = ref<Group>();
-const hasAccess = ref<boolean>(true);
-const memberPredictionsStatus = ref([]);
-const allMemberPredictionsStatus = ref([]);
 const memberSearchQuery = ref<string>('');
 const activeMemberFilter = ref<MemberFilter>('all');
-const unsubmittedMembers = ref([]);
 const reminderDialog = ref(null);
-const activeGameweek = ref<Gameweek>();
-const preferencesGridData = ref<UserPreferences[]>([]);
 
 const route = useRoute();
-const router = useRouter();
-
 const { isMobileNav } = useLayout();
 
-onMounted(() => {
-    fetchAllData();
-});
+const groupId = computed(() => String(route.params.id || route.query.id || ''));
 
-async function fetchAllData() {
-    try {
-        isLoading.value = true;
+// Group + active gameweek usually come from the group page; the admin-only data is
+// requested once the group says the user is an admin.
+watch(groupId, (id) => {
+    if (!id) return;
+    ensureGroup(id);
+    ensureActiveSeason(id);
+}, { immediate: true });
 
-        let groupId = route.params.id || route.query.id;
+const groupLoaded = computed(() => isScopeLoaded(DO.group, scopeFor.group(groupId.value).key));
+const group = computed(() => groupLoaded.value ? groupDs.currentRecord : undefined);
+const hasAccess = computed(() => !groupLoaded.value || !!group.value?.iAmAdmin);
 
-        if (!groupId) {
-            throw new Error('Group ID is missing');
-        }
+watch(() => group.value?.iAmAdmin, (isAdmin) => {
+    if (!isAdmin) return;
+    ensureScope(DO.memberPredictionStatus, scopeFor.memberPredictionStatus(groupId.value));
+    ensureScope(DO.groupNotificationPreferences, scopeFor.groupNotificationPreferences(groupId.value));
+}, { immediate: true });
 
-        const { data, error } = await groupsService.getGroupByIdUsingView(groupId);
-        if (error) throw new Error(error);
+const isLoading = computed(() => !groupLoaded.value || (!!group.value?.iAmAdmin && (
+    !isScopeLoaded(DO.memberPredictionStatus, scopeFor.memberPredictionStatus(groupId.value).key)
+    || !isScopeLoaded(DO.groupNotificationPreferences, scopeFor.groupNotificationPreferences(groupId.value).key)
+    || !isScopeLoaded(DO.seasonGameweeks, scopeFor.seasonData(groupId.value, null).key)
+)));
 
-        group.value = data || [];
+const memberPredictionsStatus = computed(() => isLoading.value ? [] : memberPredictionStatusDs.data);
+const unsubmittedMembers = computed(() => memberPredictionsStatus.value.filter(x => x.predictions_submitted < x.total_matches));
+const activeGameweek = computed(() => isLoading.value ? undefined : seasonGameweeksDs.data.find(x => x.is_active));
 
-        if (!group.value?.iAmAdmin) {
-            hasAccess.value = false;
-            isLoading.value = false;
-            return;
-        }
-
-        const { data: memberData, error: memberError } = await groupsService.getGroupMembersPredictionsStatus(groupId);
-        if (memberError) throw new Error(memberError)
-
-        memberPredictionsStatus.value = memberData || [];
-        allMemberPredictionsStatus.value = memberData;
-        unsubmittedMembers.value = memberData.filter(x => x.predictions_submitted < x.total_matches);
-
-        const { data: gameweekData, error: gameweekError } = await gameweeksService.getActiveGameweek(groupId);
-        if (gameweekError) throw new Error(gameweekError);
-
-        activeGameweek.value = gameweekData || {};
-
-        const { data: preferencesData, error: preferencesError } = await notificationsService.getAllUserGroupPreferences(groupId);
-        if (preferencesError) throw new Error(preferencesError);
-
-        preferencesGridData.value = pivotPreferences(preferencesData);
-
-        console.log('grid data ', preferencesGridData.value)
-    } catch (err) {
-        console.error(err);
-    } finally {
-        isLoading.value = false;
-    }
-}
-
-function pivotPreferences(preferencesData) {
-    const grid = {};
-
-    for (const pref of preferencesData) {
+/** One row per member with a column per notification type (allow_push). */
+const preferencesGridData = computed<UserPreferences[]>(() => {
+    if (isLoading.value) return [];
+    const grid: Record<string, UserPreferences> = {};
+    for (const pref of groupNotificationPreferencesDs.data) {
         const { user_id, username, type, allow_push, profile_picture_url, bg_colour } = pref;
-
-        if (!grid[user_id]) {
-            grid[user_id] = {
-                user_id,
-                username,
-                profile_picture_url,
-                bg_colour
-            };
-        }
-
+        grid[user_id] ??= { user_id, username, profile_picture_url, bg_colour };
         grid[user_id][type] = allow_push;
     }
-
-    // Convert dictionary → array
     return Object.values(grid);
-}
+});
 
 const groupedMembers = computed(() => {
-    let filtered = allMemberPredictionsStatus.value;
+    let filtered = memberPredictionsStatus.value;
 
     if (activeMemberFilter.value === 'submitted') {
         filtered = filtered.filter(n => n.predictions_submitted === n.total_matches);
@@ -314,28 +281,13 @@ const groupedMembers = computed(() => {
 
     if (memberSearchQuery.value.trim()) {
         const query = memberSearchQuery.value.trim().toLowerCase();
-        filtered = filtered.filter(n => 
-            n.username?.toLowerCase().includes(query)
-        );
+        filtered = filtered.filter(n => n.username?.toLowerCase().includes(query));
     }
 
     return filtered;
 });
 
-function handleSearchQuery() {
-    const query = memberSearchQuery.value.trim().toLowerCase();
-
-    if (query) {
-        memberPredictionsStatus.value = allMemberPredictionsStatus.value.filter(member =>
-            member.username.toLowerCase().includes(query)
-        );
-    } else {
-        memberPredictionsStatus.value = allMemberPredictionsStatus.value;
-    }
-}
-
 function setActiveFilter(filter: MemberFilter) {
     activeMemberFilter.value = filter;
 }
-
 </script>

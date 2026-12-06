@@ -23,7 +23,7 @@
               <p><span class="font-medium">Is Authenticated:</span> {{ userStore.isAuthenticated ? 'Yes' : 'No' }}</p>
               <p v-if="userStore.user"><span class="font-medium">User ID:</span> {{ userStore.user.id }}</p>
               <p v-if="userStore.user"><span class="font-medium">Email:</span> {{ userStore.user.email }}</p>
-              <p v-if="userStore.userProfile"><span class="font-medium">Username:</span> {{ userStore.userProfile.username }}</p>
+              <p v-if="myProfileDs.currentRecord"><span class="font-medium">Username:</span> {{ myProfileDs.currentRecord.username }}</p>
             </div>
           </div>
 
@@ -69,6 +69,10 @@ import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { userStore } from '../store/userStore'
 import { hasAuthState } from '../utils/authPersistence'
+import { getDataObjectById } from 'supabase-dataobject-core'
+import { DO } from '../api/dataObjectStore'
+
+const myProfileDs = getDataObjectById(DO.myProfile)
 
 export default {
   name: 'AuthTestPage',
@@ -92,6 +96,7 @@ export default {
 
     return {
       userStore,
+      myProfileDs,
       hasStoredAuth,
       handleLogout,
       refreshPage

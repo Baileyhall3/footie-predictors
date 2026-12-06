@@ -122,6 +122,7 @@
 import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { userStore } from '../store/userStore';
+import { DO, refreshScope } from '../api/dataObjectStore';
 
 const router = useRouter();
 const email = ref('');
@@ -147,6 +148,10 @@ const handleRegister = async () => {
   const { data, error } = await userStore.signUp(email.value, password.value, username.value);
   
   if (!error) {
+    // If sign-up started a session straight away, the profile may have loaded before
+    // the users row above existed: load it again (no-op when nobody is signed in).
+    refreshScope(DO.myProfile);
+
     successMessage.value = 'Registration successful! Please check your email to confirm your account.';
     
     // Clear form

@@ -25,12 +25,11 @@
                             <router-link to="/groups" class="hover:underline">Groups</router-link>
                             <router-link to="/predictions" class="hover:underline">Predictions</router-link>
                             <router-link to="/leaderboards" class="hover:underline">Leaderboards</router-link>
-                            <router-link to="/user-stats" class="hover:underline">Stats</router-link>
                             <router-link to="/profile" class="hover:underline">Profile</router-link>
                             <FavouriteGroupIcon 
-                                v-if="userStore.userProfile?.favourite_group_id"
-                                :groupId="userStore.userProfile.favourite_group_id"
-                                :groupIconUrl="userStore.userProfile.favourite_group_icon_url"
+                                v-if="myProfileDs.currentRecord?.favourite_group_id"
+                                :groupId="myProfileDs.currentRecord?.favourite_group_id"
+                                :groupIconUrl="myProfileDs.currentRecord?.favourite_group_icon_url"
                             />
                             <NotificationBell />
                         </template>
@@ -43,7 +42,7 @@
                     <!-- Mobile Menu Button -->
                     <div class="flex items-center ml-auto lg:hidden text-white">
                         <FavouriteGroupIcon 
-                            v-if="userStore.userProfile?.favourite_group_id"
+                            v-if="myProfileDs.currentRecord?.favourite_group_id"
                         />
                         <NotificationBell v-if="userStore.isAuthenticated" @click="mobileNavControls.close" />
                         <button @click="mobileNavControls.toggle" v-if="!props.hideNav">
@@ -72,7 +71,6 @@
                         <router-link to="/groups" @click="mobileNavControls.close" class="hover:underline">Groups</router-link>
                         <router-link to="/predictions" @click="mobileNavControls.close" class="hover:underline">Predictions</router-link>
                         <router-link to="/leaderboards" @click="mobileNavControls.close" class="hover:underline">Leaderboards</router-link>
-                        <router-link to="/user-stats" @click="mobileNavControls.close" class="hover:underline">Stats</router-link>
                         <router-link to="/profile" @click="mobileNavControls.close" class="hover:underline">Profile</router-link>
                     </template>
                     <template v-else>
@@ -84,6 +82,13 @@
         </transition>
     </header>
 </template>
+
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const myProfileDs = getDataObjectById<any>(DO.myProfile)!;
+</script>
 
 <script setup lang="ts">
 import { Bars3Icon, XMarkIcon } from '@heroicons/vue/24/outline';
@@ -105,17 +110,4 @@ const props = withDefaults(defineProps<IProps>(), {
     headerTextColor: 'text-white',
 });
 
-// onMounted(() => {
-//     if (userStore.isAuthenticated) {
-//         getUnreadNotifications();
-//     }
-// });
-
-// async function getUnreadNotifications() {
-//     try {
-//         await notificationsStore.fetchUserUnreadNotifications();    
-//     } catch (err) {
-//         console.error(err);
-//     }
-// }
 </script>

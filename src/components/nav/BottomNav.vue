@@ -21,12 +21,12 @@
             </NavItem>
 
             <NavItem to="/profile" label="Profile" v-slot="{ isActive }">
-                <div v-if="userStore.userProfile?.profile_picture_url" 
+                <div v-if="myProfileDs.currentRecord?.profile_picture_url" 
                     class=" w-6 h-6 flex items-center justify-center rounded-full overflow-hidden"
                     :class="isActive ? 'ring-1 ring-green-600 ring-offset-2 transition-all scale-105' : ''"  
                 >
                     <img 
-                        :src="userStore.userProfile.profile_picture_url" 
+                        :src="myProfileDs.currentRecord?.profile_picture_url" 
                         alt="Profile Image" 
                         class="object-cover w-full h-full" 
                     />
@@ -34,14 +34,21 @@
                 <div v-else
                     class="flex items-center justify-center rounded-full w-6 h-6 text-white text-sm font-medium"
                     :class="isActive ? 'ring-1 ring-green-600 ring-offset-2 transition-all scale-105' : ''"
-                    :style="{ backgroundColor: userStore.userProfile.bg_colour || '#ccc' }"
+                    :style="{ backgroundColor: myProfileDs.currentRecord?.bg_colour || '#ccc' }"
                 >
-                    {{ userStore.userProfile.username.charAt(0).toUpperCase() }}
+                    {{ myProfileDs.currentRecord?.username.charAt(0).toUpperCase() }}
                 </div>
             </NavItem>
         </div>
     </nav>
 </template>
+
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../../api/dataObjectStore';
+
+const myProfileDs = getDataObjectById<any>(DO.myProfile)!;
+</script>
 
 <script setup lang="ts">
 import { HomeIcon, UserGroupIcon, TrophyIcon } from '@heroicons/vue/24/solid';

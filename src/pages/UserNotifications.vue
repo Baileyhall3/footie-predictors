@@ -3,7 +3,7 @@
     <MainContent v-else>
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-4">
             <h2 class="text-2xl font-bold">Your Notifications</h2>
-            <SearchBar2 v-model="searchQuery" @update:model-value="handleSearchQuery" placeholder="Search for group..." />
+            <SearchBar2 v-model="searchQuery" placeholder="Search for group..." />
         </div>
         <div class="flex gap-2 flex-wrap mb-4">
             <!-- Example filter buttons -->
@@ -56,29 +56,35 @@
     </MainContent>
 </template>
 
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const myNotificationsDs = getDataObjectById<any>(DO.myNotifications)!;
+</script>
+
 <script setup lang="ts">
 import LoadingScreen from '../components/LoadingScreen.vue';
-import { ref, onMounted, computed } from 'vue';
+import { ref, computed } from 'vue';
 import type { Notification } from '../types';
 import { SearchBar2 } from '../components/UI/input';
 import NotificationCard from '../components/NotificationCard.vue';
-import { notificationsStore } from '../store/notificationsStore';
+import { userStore } from '../store/userStore';
+import { isScopeLoaded, scopeFor } from '../api/dataObjectStore';
 import MainContent from '../components/layout/MainContent.vue';
 import GroupedGroup from '../components/UI/GroupedGroup.vue';
 
 type ReadFilter = 'all' | 'unread' | 'read'
 
-const isLoading = ref<boolean>();
-const notifications = ref<Array<Notification>>([]);
 const searchQuery = ref<string>('');
 const activeFilter = ref<ReadFilter>('all');
 
-onMounted(() => {
-    fetchAllData();
-});
+// Loaded at sign-in and kept current by realtime (see dataObjectStore.ts).
+const isLoading = computed(() => !userStore.user
+    || !isScopeLoaded(DO.myNotifications, scopeFor.myNotifications(userStore.user.id).key));
 
 const groupedNotifications = computed(() => {
-    let filtered = notificationsStore.notifications;
+    let filtered: Notification[] = myNotificationsDs.data;
 
     if (activeFilter.value === 'read') {
         filtered = filtered.filter(n => n.read === true);
@@ -126,29 +132,6 @@ const groupedNotifications = computed(() => {
         return 0;
     });
 });
-
-async function fetchAllData() {
-    try {
-        isLoading.value = false;
-        notifications.value = notificationsStore.notifications || [];
-    } catch(err) {
-        console.error(err);
-    } finally {
-        isLoading.value = false;
-    }
-}
-
-function handleSearchQuery() {
-    const query = searchQuery.value.trim().toLowerCase();
-
-    if (query) {
-        notifications.value = notificationsStore.notifications.filter(group =>
-            group.group_name && group.group_name.toLowerCase().includes(query)
-        );
-    } else {
-        notifications.value = notificationsStore.notifications;
-    }
-}
 
 function setActiveFilter(filter: ReadFilter) {
     activeFilter.value = filter;

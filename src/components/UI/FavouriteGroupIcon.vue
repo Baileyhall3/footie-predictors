@@ -1,13 +1,13 @@
 <template>
     <router-link 
-        :to="`/group/${userStore.userProfile?.favourite_group_id}`"
+        :to="`/group/${myProfileDs.currentRecord?.favourite_group_id}`"
     >
         <div
             class="relative w-5 h-5 ring-1 ring-green-600 ring-offset-2 me-2 rounded-full"
         >
             <div class="w-full h-full rounded-full overflow-hidden">
                 <img
-                    :src="userStore.userProfile?.favourite_group_icon_url ?? '/images/green-football-md.png'"
+                    :src="myProfileDs.currentRecord?.favourite_group_icon_url ?? '/images/green-football-md.png'"
                     alt="Group Logo"
                     class="w-full h-full object-cover"
                 />
@@ -21,6 +21,13 @@
         </div>
     </router-link>
 </template>
+
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../../api/dataObjectStore';
+
+const myProfileDs = getDataObjectById<any>(DO.myProfile)!;
+</script>
 
 <script setup lang="ts">
 import { userStore } from '../../store/userStore';

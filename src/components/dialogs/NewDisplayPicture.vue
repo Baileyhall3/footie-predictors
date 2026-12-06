@@ -19,7 +19,7 @@
                             </template>
                         </div>
 
-                        <button v-if="userStore.userProfile.profile_picture_url"
+                        <button v-if="myProfileDs.currentRecord?.profile_picture_url"
                             @click="removeProfilePicture"
                             class="absolute bottom-[-1.8rem] text-red-500 text-sm underline hover:text-red-700 w-full text-center"
                         >
@@ -31,7 +31,7 @@
                         class="flex items-center justify-center rounded-full text-white text-4xl font-bold shadow-lg"
                         :style="{ width: '10rem', height: '10rem', backgroundColor: userDisplayPicColour }"
                     >
-                        {{ userStore.userProfile.username.charAt(0).toUpperCase() }}
+                        {{ myProfileDs.currentRecord?.username.charAt(0).toUpperCase() }}
                     </div>
 
                     <input 
@@ -77,24 +77,30 @@
     </Dialog>
 </template>
 
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../../api/dataObjectStore';
+
+const myProfileDs = getDataObjectById<any>(DO.myProfile)!;
+</script>
+
 <script setup lang="ts">
 import Dialog from '../UI/Dialog.vue';
 import { ref } from 'vue';
-import { userStore } from '../../store/userStore';
 import { toast } from "vue3-toastify";
 import "vue3-toastify/dist/index.css";
 import { PhotoIcon } from '@heroicons/vue/24/solid';
-import { userService } from '../../api/userService';
+import { removeDisplayPicture, updateProfile, uploadDisplayPicture } from '../../api/actions';
 
 const hasChanges = ref<boolean>(false);
 const isVisible = ref<boolean>(false);
-const userDisplayPicColour = ref<string>(userStore.userProfile.bg_colour);
+const userDisplayPicColour = ref<string>(myProfileDs.currentRecord?.bg_colour);
 const errorMsg = ref<string>('');
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const selectedFile = ref<File | null>(null);
 const previewUrl = ref<string | null>(null);
 const hasRemovedProfilePicture = ref<boolean>(false);
-const userProfileImageUrl = ref<string | null>(userStore.userProfile.profile_picture_url);
+const userProfileImageUrl = ref<string | null>(myProfileDs.currentRecord?.profile_picture_url);
 
 const selectableColours = [
     '#FF6B6B', // red
@@ -144,22 +150,22 @@ function removeProfilePicture() {
 async function saveChanges() {
     try {
         if (selectedFile.value) {
-            const { data, error } = userService.uploadDisplayPicture(selectedFile.value);
+            const { error } = await uploadDisplayPicture(selectedFile.value);
             if (error) {
-                errorMsg.value = error;
+                errorMsg.value = error.message ?? `${error}`;
                 return;
             }
         }
 
         if (hasRemovedProfilePicture.value) {
-            const { data, error } = userService.removeDisplayPicture();
+            const { error } = await removeDisplayPicture();
             if (error) {
-                errorMsg.value = error;
+                errorMsg.value = error.message ?? `${error}`;
                 return;
             }
         }
 
-        const { data: profileData, error: profileError } = await userStore.updateProfile({ bg_colour: userDisplayPicColour.value });
+        const { error: profileError } = await updateProfile({ bg_colour: userDisplayPicColour.value });
 
         if (profileError) {
             errorMsg.value = profileError;
@@ -177,12 +183,12 @@ async function saveChanges() {
     } finally {
         hasChanges.value = false;
         hasRemovedProfilePicture.value = false;
-        userProfileImageUrl.value = userStore.userProfile.profile_picture_url;
+        userProfileImageUrl.value = myProfileDs.currentRecord?.profile_picture_url;
     }
 }
 
 function hideEvent() {
-    userDisplayPicColour.value = userStore.userProfile.bg_colour;
+    userDisplayPicColour.value = myProfileDs.currentRecord?.bg_colour;
 }
 
 const cancel = () => {

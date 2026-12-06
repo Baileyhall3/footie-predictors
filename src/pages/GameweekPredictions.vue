@@ -7,7 +7,7 @@
             <template #details>
                 <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                     <h2 class="text-2xl font-semibold">Gameweek {{ gameweek?.week_number }} Predictions</h2>
-                    <SearchBar2 v-model="searchQuery" @update:model-value="handleSearchQuery" placeholder="Search for user..." />
+                    <SearchBar2 v-model="searchQuery" placeholder="Search for user..." />
                 </div>
             </template>
         </PageHeader>
@@ -15,7 +15,7 @@
         <div class="flex-1 overflow-y-auto pt-8">
             <!-- Matches List -->
             <RoundedContainer>
-                <ScoreCard 
+                <MatchesCard 
                     :matches="matches"
                     allowCollapse
                     header="Match Results"
@@ -24,11 +24,12 @@
             </RoundedContainer>
     
             <!-- Predictions Section -->
-            <RoundedContainer v-for="user in displayedUsers" :key="user">
-                <ScoreCard 
-                    :matches="matches"
-                    :predictions="groupedPredictions[user.username] || {}"
+            <RoundedContainer v-for="user in displayedUsers" :key="user.user_id">
+                <PredictionsCard 
+                    :matches="user.matches"
                     :locked="true"
+                    :includeSubmitBtn="false"
+                    :defaultMissingToZero="false"
                     :totalPoints="user.total_points"
                     :header="`${user.username}'s Predictions`"
                     allowCollapse
@@ -43,167 +44,169 @@
     </div>
 </template>
 
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const gameweekDs = getDataObjectById<any>(DO.gameweek)!;
+const groupDs = getDataObjectById<any>(DO.group)!;
+const myGameweekMatchesDs = getDataObjectById<any>(DO.myGameweekMatches)!;
+const predictionsDs = getDataObjectById<any>(DO.predictions)!;
+const gameweekLeaderboardDs = getDataObjectById<any>(DO.gameweekLeaderboard)!;
+</script>
+
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick } from 'vue';
+import { ref, computed, watch, onBeforeUnmount } from 'vue';
 import { useRoute } from 'vue-router';
-import { gameweeksService } from '../api/gameweeksService';
-import { predictionsService } from '../api/predictionsService';
 import LoadingScreen from "../components/LoadingScreen.vue";
-import ScoreCard from '../components/ScoreCard.vue';
-import { leaderboardService } from '../api/leaderboardService';
+import MatchesCard from '../components/MatchesCard.vue';
+import PredictionsCard from '../components/PredictionsCard.vue';
 import NoAccess from '../components/NoAccess.vue';
 import type { GroupScoring } from '../types';
-import { groupsStore } from '../store/groupsStore';
-import MainContent from "../components/layout/MainContent.vue";
 import { SearchBar2 } from '../components/UI/input';
 import { RoundedContainer } from "../components/UI";
 import GroupMobileHeader from '../components/nav/GroupMobileHeader.vue';
 import PageHeader from '../components/PageHeader.vue';
 import { useLayout } from '../shared.ts';
+import { ensureGroup, ensureScope, findGameweek, isScopeLoaded, scopeFor } from '../api/dataObjectStore';
+import type { Scope } from '../api/dataObjectStore';
 
 const route = useRoute();
 const { isMobileNav } = useLayout();
 
-const loading = ref(true);
-const matches = ref([]);
-const gameweekId = ref();
-const gameweek = ref([]);
-const predictions = ref([]);
-const usersList = ref([]); 
-const allUsers = ref([]);
 const displayedUsersCount = ref(25); // Initial users to display
-const loadMoreTrigger = ref(null); // Observer target
-const groupedPredictions = ref({});
-const matchesCollapsed = ref(false);
-const scores = ref([]);
-const gameweekIsLocked = ref(false);
-const groupScoring = ref<GroupScoring>();
+const loadMoreTrigger = ref<HTMLElement | null>(null); // Observer target
 const searchQuery = ref<string>('');
+
+const gameweekId = computed(() => String(route.params.id || route.query.id || ''));
+
+// #region Loading
+// Gameweek, matches, everyone's predictions and the standings are requested together.
+const matchesScope = ref<Scope>();
+const leaderboardScope = ref<Scope>();
+const predictionsScope = computed(() => scopeFor.gameweekPredictions(gameweekId.value));
+
+watch(gameweekId, (id) => {
+    if (!id) return;
+    const known = findGameweek(id);
+    matchesScope.value = scopeFor.gameweekMatches(id, known);
+    leaderboardScope.value = scopeFor.gameweekLeaderboard(id, known);
+    ensureScope(DO.gameweek, scopeFor.gameweek(id));
+    ensureScope(DO.myGameweekMatches, matchesScope.value);
+    ensureScope(DO.gameweekLeaderboard, leaderboardScope.value);
+    // Everyone's predictions only once the gameweek is known to be locked (see below).
+    if (known?.is_locked) ensureScope(DO.predictions, predictionsScope.value);
+}, { immediate: true });
+
+const gameweekLoaded = computed(() => isScopeLoaded(DO.gameweek, scopeFor.gameweek(gameweekId.value).key));
+const gameweek = computed(() => gameweekLoaded.value ? gameweekDs.currentRecord : undefined);
+const gameweekIsLocked = computed(() => !!gameweek.value?.is_locked);
+watch(gameweekIsLocked, locked => { if (locked) ensureScope(DO.predictions, predictionsScope.value); }, { immediate: true });
+
+watch(() => gameweek.value?.group_id, groupId => { if (groupId) ensureGroup(groupId); }, { immediate: true });
+const groupLoaded = computed(() => !!gameweek.value && isScopeLoaded(DO.group, scopeFor.group(gameweek.value.group_id).key));
+
+const dataLoaded = computed(() =>
+    groupLoaded.value
+    && isScopeLoaded(DO.myGameweekMatches, matchesScope.value?.key)
+    && isScopeLoaded(DO.gameweekLeaderboard, leaderboardScope.value?.key)
+    && isScopeLoaded(DO.predictions, predictionsScope.value.key)
+);
+const loading = computed(() => !gameweekLoaded.value || (gameweekIsLocked.value && !dataLoaded.value));
+// #endregion
+
+const groupScoring = computed<GroupScoring | undefined>(() => {
+    const group = groupLoaded.value ? groupDs.currentRecord : undefined;
+    return group
+        ? {
+            exact_score_points: group.exact_score_points,
+            correct_result_points: group.correct_result_points,
+            incorrect_points: group.incorrect_points
+        }
+        : undefined;
+});
+
+const matches = computed(() => dataLoaded.value
+    ? myGameweekMatchesDs.data.filter(m => m.gameweek_id === gameweekId.value)
+    : []
+);
+
+/** Every user who made predictions, with their predictions merged into the matches, by points. */
+const allUsers = computed(() => {
+    if (!dataLoaded.value) return [];
+
+    const byUser = new Map<string, { user_id: string; username: string; predictions: Map<string, any> }>();
+    for (const prediction of predictionsDs.data) {
+        let user = byUser.get(prediction.user_id);
+        if (!user) {
+            user = { user_id: prediction.user_id, username: prediction.username ?? 'Unknown User', predictions: new Map() };
+            byUser.set(prediction.user_id, user);
+        }
+        user.predictions.set(prediction.match_id, prediction);
+    }
+
+    const scores = gameweekLeaderboardDs.data.filter(x => x.gameweek_id === gameweekId.value);
+
+    return Array.from(byUser.values())
+        .map(user => {
+            const score = scores.find(x => x.user_id === user.user_id);
+            return {
+                user_id: user.user_id,
+                username: user.username,
+                total_points: score?.total_points ?? 0,
+                total_correct_scores: score?.total_correct_scores ?? 0,
+                // Read-only copies: the match with this user's prediction (or none).
+                matches: matches.value.map(match => {
+                    const prediction = user.predictions.get(match.id);
+                    return {
+                        id: match.id,
+                        home_team: match.home_team,
+                        away_team: match.away_team,
+                        home_team_crest: match.home_team_crest,
+                        away_team_crest: match.away_team_crest,
+                        match_time: match.match_time,
+                        final_home_score: match.final_home_score,
+                        final_away_score: match.final_away_score,
+                        prediction_id: prediction?.id ?? null,
+                        predicted_home_score: prediction?.predicted_home_score ?? null,
+                        predicted_away_score: prediction?.predicted_away_score ?? null,
+                    };
+                }),
+            };
+        })
+        .sort((a, b) => b.total_points - a.total_points);
+});
+
+const usersList = computed(() => {
+    const query = searchQuery.value.trim().toLowerCase();
+    return query ? allUsers.value.filter(user => user.username.toLowerCase().includes(query)) : allUsers.value;
+});
 
 const displayedUsers = computed(() => usersList.value.slice(0, displayedUsersCount.value));
 
-onMounted(async () => {
-    await fetchGameweek();
-    nextTick(setupLazyLoading);
-});
+// #region Lazy loading
+let observer: IntersectionObserver | null = null;
 
-async function fetchGameweek() {
-    try {
-        loading.value = true;
-        gameweekId.value = route.params.id || route.query.id;
-    
-        const { data, error } = await gameweeksService.getGameweekById(gameweekId.value);
-        if (error) return console.error(error);
-        gameweek.value = data;
-    
-        gameweekIsLocked.value = gameweek.value.is_locked;
-        if (!gameweekIsLocked.value) {
-            loading.value = false;
-            return;
-        }
-    
-        await fetchPredictions();
-        await mapPredictions();
-
-        const { data: groupData, error: groupError } = await groupsStore.fetchGroupById(gameweek.value.group_id);
-        if (groupError) throw new Error('Failed to load group');
-
-        groupScoring.value = { 
-            exact_score_points: groupData.exact_score_points,
-            correct_result_points: groupData.correct_result_points,
-            incorrect_points: groupData.incorrect_points
-        }
-    } catch (err) {
-        console.error(err);
-    } finally {
-        loading.value = false;
-    }
-}
-
-async function fetchPredictions(searchQuery: string | null = null) {
-    const [{ data: matchData }, { data: predictionsData }, { data: scoresData }] = await Promise.all([
-        gameweeksService.getMatches(gameweekId.value),
-        predictionsService.getGameweekPredictions(gameweekId.value),
-        leaderboardService.getGameweekScores(gameweek.value.group_id, gameweekId.value)
-    ]);
-
-    matches.value = matchData;
-    if (searchQuery && searchQuery != "" && predictions.value.length > 0) {
-        loading.value = true;
-        predictions.value = predictionsData.filter(x => x.users.username.toLowerCase().includes(searchQuery));
-    } else {
-        matchesCollapsed.value = false;
-        predictions.value = predictionsData || [];
-    }
-
-    scores.value = scoresData || [];
-}
-
-async function mapPredictions() {
-    const grouped = {};
-
-    predictions.value.forEach(prediction => {
-        const username = prediction.users?.username ?? "Unknown User";
-
-        if (!prediction.matches || !prediction.matches.id) {
-            console.warn("Skipping invalid prediction:", prediction);
-            return;
-        }
-
-        if (!grouped[username]) {
-            grouped[username] = {};
-        }
-
-        grouped[username][prediction.matches.id] = prediction;
-    });
-
-    groupedPredictions.value = grouped; 
-
-    // Convert usernames to user objects & attach scores
-    const baseUsers = Object.keys(grouped).map(username => {
-        // Find matching score entry
-        const userScore = scores.value.find(score => score.username === username) || {};
-
-        return {
-            username,
-            total_points: userScore.total_points ?? 0, // Default to 0 if not found
-            total_correct_scores: userScore.total_correct_scores ?? 0,
-        };
-    });
-
-    allUsers.value = baseUsers.sort((a, b) => b.total_points - a.total_points); // Sort by total points descending
-    usersList.value = allUsers.value.slice(0, displayedUsersCount.value); // Initialize displayed users
-}
-
-function handleSearchQuery() {
-    if (searchQuery.value.trim()) {
-        const query = searchQuery.value.toLowerCase();
-        usersList.value = allUsers.value.filter(user => user.username.toLowerCase().includes(query));
-    } else {
-        usersList.value = allUsers.value.slice(0, displayedUsersCount.value); // Reset to initial displayed users
-    }
-}
-
-function setupLazyLoading() {
-    if (!loadMoreTrigger.value) return;
-
-    const observer = new IntersectionObserver(
+watch(loadMoreTrigger, (el) => {
+    observer?.disconnect();
+    if (!el) return;
+    observer = new IntersectionObserver(
         (entries) => {
-            if (entries[0].isIntersecting) {
-                loadMoreUsers();
-            }
+            if (entries[0].isIntersecting) loadMoreUsers();
         },
         { rootMargin: '100px' }
     );
+    observer.observe(el);
+});
 
-    observer.observe(loadMoreTrigger.value);
-}
+onBeforeUnmount(() => observer?.disconnect());
 
 function loadMoreUsers() {
     if (displayedUsersCount.value < usersList.value.length) {
         displayedUsersCount.value += 5;
     }
 }
+// #endregion
 </script>
 
 <style scoped>

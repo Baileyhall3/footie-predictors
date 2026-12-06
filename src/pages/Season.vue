@@ -2,12 +2,7 @@
     <LoadingScreen v-if="loading" />
     <template v-else>
         <DoesNotExist v-if="!seasonExists" entity="season" />
-        <div v-else-if="error" class="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4 mb-6">
-            <p class="font-medium">Error loading season data</p>
-            <p class="text-sm">{{ error }}</p>
-            <button @click="fetchAllData" class="mt-2 text-sm text-red-700 underline">Try again</button>
-        </div>
-        <div class="h-full flex flex-col min-h-0" v-else>
+        <div class="h-full flex flex-col min-h-0" v-else-if="season">
             <GroupMobileHeader v-if="isMobileNav">
                 <template #actions>
                     <SeasonActionItems 
@@ -117,10 +112,10 @@
                         Thank you all for playing, predicting, and participating. Until next time — rest up, strategize, and get ready for the next season!
                     </RoundedContainer>
                     <RoundedContainer>
-                        <ScoreCard
-                            v-if="Object.keys(userGameweekPredictions).length > 0"
+                        <LoadingContainer v-if="activeGameweek && !matchesLoaded" bgColor="none" />
+                        <PredictionsCard
+                            v-else-if="matches.length > 0"
                             :matches="matches"
-                            :predictions="userGameweekPredictions"
                             :locked="activeGameweek?.is_locked"
                             :gameweekId="activeGameweek?.id"
                             header="Your Predictions"
@@ -130,8 +125,6 @@
                             :totalPoints="activeGameweek?.is_locked ? totalPoints : null"
                             :group-scoring="groupScoring"
                             showActualAndPredictedScores
-                            @update-prediction="handlePredictionUpdate"
-                            @predictions-submitted="submitPredictions"
                             >
                             <template #header>
                                 <router-link 
@@ -143,7 +136,7 @@
                                 </h3>
                             </router-link>
                             </template>
-                            </ScoreCard>
+                            </PredictionsCard>
                         <p v-else class="text-gray-500">No predictions made for this gameweek yet.</p>
                     </RoundedContainer>
                 </Tab>
@@ -176,190 +169,110 @@
     <DeleteConfirm ref="endSeasonConfirm" title="Please Confirm" message="Are you sure you want to end this season? This cannot be undone." confirmText="End Season" />
 </template>
 
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const seasonDs = getDataObjectById<any>(DO.season)!;
+const seasonGameweeksDs = getDataObjectById<any>(DO.seasonGameweeks)!;
+const seasonLeaderboardDs = getDataObjectById<any>(DO.seasonLeaderboard)!;
+const myGameweekMatchesDs = getDataObjectById<any>(DO.myGameweekMatches)!;
+</script>
+
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useRoute } from "vue-router";
-import { seasonsService } from '../api/seasonsService';
 import Tabs from "../components/UI/Tabs.vue";
 import Tab from "../components/UI/Tab.vue";
 import LoadingScreen from '../components/LoadingScreen.vue';
+import LoadingContainer from '../components/LoadingContainer.vue';
 import DoesNotExist from "../components/DoesNotExist.vue";
-import { Season, Gameweek, Prediction, LeaderboardEntry, UserStats, GroupScoring } from '../types';
+import type { Season, Gameweek, GroupScoring } from '../types';
 import PageHeader from '../components/PageHeader.vue';
 import GroupGameweeks from '../components/GroupGameweeks.vue';
 import DateUtils from '../utils/dateUtils';
 import RoundedContainer from '../components/UI/RoundedContainer.vue';
-import Dropdown from "../components/UI/Dropdown.vue";
-import { EllipsisVerticalIcon, LinkIcon } from '@heroicons/vue/24/solid';
-import ScoreCard from '../components/ScoreCard.vue';
-import { predictionsService } from '../api/predictionsService';
+import PredictionsCard from '../components/PredictionsCard.vue';
 import { userStore } from "../store/userStore";
 import CombinedGroupStats from './CombinedGroupStats.vue';
 import GroupLeaderboard from './GroupLeaderboard.vue';
 import DeleteConfirm from '../components/DeleteConfirm.vue';
 import GameweekWinnerCard from '../components/GameweekWinnerCard.vue';
-import { copyPageLink } from '../utils/sharedFunctions';
 import ActiveIcon from '../components/UI/ActiveIcon.vue';
 import SeasonActionItems from '../components/UI/actionItems/Season.vue';
 import GroupMobileHeader from '../components/nav/GroupMobileHeader.vue';
 import { useLayout } from '../shared';
-import { supabase } from '../api/supabase.js';
-import { gameweeksService } from '../api/gameweeksService.js';
-import { mapPredictions } from '../utils/sharedFunctions';
-import { toast } from "vue3-toastify";
-import "vue3-toastify/dist/index.css";
+import { ensureGroup, ensureScope, findSeason, isScopeLoaded, scopeFor } from '../api/dataObjectStore';
+import { endSeason as endSeasonAction } from '../api/actions';
 
 const route = useRoute();
 const { isMobileNav } = useLayout();
 
-const loading = ref<boolean>(false);
-const seasonExists = ref<boolean>(true);
-const seasonId = ref<string | null>();
-const season = ref<Season>();
-const gameweeks = ref<Array<Gameweek>>([]);
-const activeGameweek = ref<Gameweek>();
-const isAdmin = ref<boolean>(false);
-const error = ref<string | null>(null);
-const userGameweekPredictions = ref<Array<Prediction>>();
-const totalPoints = ref<number>(0);
-const leaderboard = ref<LeaderboardEntry>();
-const seasonStats = ref<Array<UserStats>>();
 const activeTabIndex = ref<number>(0);
 const endSeasonConfirm = ref();
-const matches = ref<Array<any>>([]);
-const groupScoring = ref<GroupScoring>();
 
-onMounted(async() => {
-    fetchAllData();
-});
+const seasonId = computed(() => String(route.params.id || route.query.id || ''));
 
-async function fetchAllData() {
-    try {
-        loading.value = true;
+// #region Loading
+watch(seasonId, (id) => { if (id) ensureScope(DO.season, scopeFor.season(id)); }, { immediate: true });
 
-        seasonId.value = route.params.id || route.query.id;
-        
-        if (!seasonId.value) {
-            throw new Error('Season ID is missing');
-        }
+const seasonLoaded = computed(() => isScopeLoaded(DO.season, scopeFor.season(seasonId.value).key));
+const season = computed<Season | undefined>(() => seasonLoaded.value ? seasonDs.currentRecord : undefined);
+const seasonExists = computed(() => !seasonLoaded.value || !!season.value);
+const loading = computed(() => !seasonLoaded.value);
 
-        const { data: seasonData, error: seasonError } = await seasonsService.getSeasonByIdUsingView(seasonId.value);
+// Gameweeks and leaderboard can start as soon as the season's group is known; coming from
+// the group page that is immediately (and for the active season they're already loaded).
+const knownSeason = computed(() => season.value ?? findSeason(seasonId.value));
+const seasonDataScope = computed(() => knownSeason.value
+  ? scopeFor.seasonData(knownSeason.value.group_id, seasonId.value)
+  : null
+);
 
-        if (seasonError) {
-            if (seasonError.code === "PGRST116") {
-                seasonExists.value = false;
-                loading.value = false;
-                // throw new Error('Failed to load season details');
-            } else {
-                error.value = seasonError;
-            }
-        }
-        season.value = seasonData;
+watch(seasonDataScope, (scope) => {
+  if (!scope) return;
+  ensureScope(DO.seasonGameweeks, scope);
+  ensureScope(DO.seasonLeaderboard, scope);
+}, { immediate: true });
+watch(() => knownSeason.value?.group_id, groupId => { if (groupId) ensureGroup(groupId); }, { immediate: true });
 
-        groupScoring.value = {
-            correct_result_points: season.value?.correct_result_points,
-            exact_score_points: season.value?.exact_score_points,
-            incorrect_points: season.value?.incorrect_points
-        }
+const gameweeksLoaded = computed(() => isScopeLoaded(DO.seasonGameweeks, seasonDataScope.value?.key));
+const leaderboardLoaded = computed(() => isScopeLoaded(DO.seasonLeaderboard, seasonDataScope.value?.key));
+// #endregion
 
-        isAdmin.value = season.value?.admin_id === userStore.user?.id;
+const groupScoring = computed<GroupScoring>(() => ({
+  correct_result_points: season.value?.correct_result_points,
+  exact_score_points: season.value?.exact_score_points,
+  incorrect_points: season.value?.incorrect_points
+}));
 
-        const { data: gameweeksData, error: gameweeksError } = await seasonsService.getSeasonGameweeks(seasonId.value)
-        if (gameweeksError) throw new Error('Failed to load gameweeks');
-        gameweeks.value = gameweeksData ? gameweeksData.sort((a, b) => b.week_number - a.week_number) : []
+const isAdmin = computed(() => !!season.value && season.value.admin_id === userStore.user?.id);
 
-        if (gameweeks.value.length > 0) {
-            activeGameweek.value = gameweeksData.find(x => x.is_active);
-            
-            if (activeGameweek.value) {
-                if (activeGameweek.value && Object.keys(activeGameweek.value).length > 0) {
-                    // Fetch both matches and predictions
-                    const [{ data: matchData }, { data: predictionsData }] = await Promise.all([
-                        gameweeksService.getMatches(activeGameweek.value.id),
-                        predictionsService.getUserGameweekPredictionsUsingView(userStore.user?.id, activeGameweek.value.id)
-                    ]);
+const gameweeks = computed<Gameweek[]>(() => gameweeksLoaded.value
+  ? [...seasonGameweeksDs.data].sort((a, b) => b.week_number - a.week_number)
+  : []
+);
+const activeGameweek = computed(() => gameweeks.value.find(x => x.is_active));
 
-                    const formattedMatches = mapPredictions(predictionsData.predictions, matchData);
-                    userGameweekPredictions.value = formattedMatches.predictions;
-                    matches.value = formattedMatches.matches;
-                    totalPoints.value = predictionsData.totalPoints;
-                }
-            }
+const leaderboard = computed(() => leaderboardLoaded.value ? seasonLeaderboardDs.data : []);
 
-            const { data: leaderboardData, error: leaderboardError } = await seasonsService.getSeasonLeaderboard(seasonId.value);
-            if (leaderboardError) {
-                throw new Error('Error fetching season leaderboard');
-            }
+// My predictions for the season's active gameweek (shared with the group/gameweek pages).
+const matchesScope = computed(() => activeGameweek.value
+  ? scopeFor.gameweekMatches(activeGameweek.value.id, activeGameweek.value)
+  : null
+);
+watch(matchesScope, scope => { if (scope) ensureScope(DO.myGameweekMatches, scope); }, { immediate: true });
+const matchesLoaded = computed(() => isScopeLoaded(DO.myGameweekMatches, matchesScope.value?.key));
 
-            if (leaderboardData) {
-                leaderboard.value = leaderboardData;
-            }
-
-            const { data: seasonStatsData, error: seasonStatsError } = await seasonsService.getSeasonStats(seasonId.value);
-            if (seasonStatsError) {
-                throw new Error('Error fetching season stats');
-            }
-
-            if (seasonStatsData) {
-                seasonStats.value = seasonStatsData;
-            }
-        }
-    } catch(err) {
-        console.error(err);
-        error.value = err.message || 'An error occurred while loading season data';
-    } finally {
-        loading.value = false;
-    }
-}
-
-const handlePredictionUpdate = ({ matchId, field, value }) => {
-    if (!userGameweekPredictions.value[matchId]) {
-        userGameweekPredictions.value[matchId] = { predicted_home_score: 0, predicted_away_score: 0 };
-    }
-    userGameweekPredictions.value[matchId][field] = value;
-};
-
-async function submitPredictions() {
-  try {
-    loading.value = true;
-      
-    const predictionsToSubmit = Object.entries(userGameweekPredictions.value).map(
-      ([matchId, prediction]) => ({
-        match_id: matchId,
-        predicted_home_score: prediction.predicted_home_score ?? 0,
-        predicted_away_score: prediction.predicted_away_score ?? 0
-      })
-    );
-  
-    const { success, error} = await predictionsService.submitPredictions(userStore.user?.id, predictionsToSubmit);
-    if (error) {
-      toast("An error occurred while submitting your predictions.", {
-        "type": "error",
-        "position": "top-center"
-      });
-      throw new Error("An error occurred while submitting your predictions.")
-    } else if (success) {
-      toast("Your predictions have been saved!", {
-        "type": "success",
-        "position": "top-center"
-      });
-    }
-  } catch(err) {
-    console.error(err);
-  } finally {
-    loading.value = false;
-  }
-}
+const matches = computed(() => matchesLoaded.value
+  ? myGameweekMatchesDs.data.filter(m => m.gameweek_id === activeGameweek.value?.id)
+  : []
+);
+const totalPoints = computed(() => matches.value[0]?.my_gameweek_points ?? 0);
 
 async function endSeason() {
-    const confirmed = await endSeasonConfirm.value?.show();
-    if (confirmed) {
-        try {
-            await seasonsService.endSeason(seasonId.value!);
-            window.location.reload();
-        } catch (err) {
-            console.error(err);
-        }
-    }
+  const confirmed = await endSeasonConfirm.value?.show();
+  if (!confirmed || !season.value) return;
+  await endSeasonAction(season.value.id, season.value.group_id);
 }
 </script>

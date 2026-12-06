@@ -1,12 +1,8 @@
 <template>
     <LoadingScreen v-if="loading" />
     <template v-else>
-        <NoAccess v-if="notInGroup" message="You are not a member of this group." />
-        <div v-if="error" class="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4 mb-6">
-            <p class="font-medium">Error loading group data</p>
-            <p class="text-sm">{{ error }}</p>
-            <button @click="fetchAllData" class="mt-2 text-sm text-red-700 underline">Try again</button>
-        </div>
+        <DoesNotExist v-if="!group" entity="group" />
+        <NoAccess v-else-if="notInGroup" message="You are not a member of this group." />
         <div class="h-full flex flex-col min-h-0" v-else>
             <GroupMobileHeader v-if="isMobileNav">
                 <template #actions>
@@ -71,7 +67,7 @@
                                 >
                                     <h3 class="text-xl font-semibold">{{ currentSeason?.name }}</h3>
                                 </router-link>
-                                <button type="button" @click="hideGridFilterRow = !hideGridFilterRow; console.log(leaderboardGridRef);">
+                                <button type="button" @click="hideGridFilterRow = !hideGridFilterRow">
                                     <FunnelIcon v-if="!hideGridFilterRow" class="size-5 ms-2" />
                                     <FunnelIconOutline v-else class="size-5 ms-2"  />
                                 </button>
@@ -210,224 +206,153 @@
     </template>
 </template>
 
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const groupDs = getDataObjectById<any>(DO.group)!;
+const groupSeasonsDs = getDataObjectById<any>(DO.groupSeasons)!;
+const seasonGameweeksDs = getDataObjectById<any>(DO.seasonGameweeks)!;
+const seasonLeaderboardDs = getDataObjectById<any>(DO.seasonLeaderboard)!;
+const historyLatestDs = getDataObjectById<any>(DO.leaderboardHistoryLatest)!;
+const historyDs = getDataObjectById<any>(DO.leaderboardHistory)!;
+const gameweekLeaderboardDs = getDataObjectById<any>(DO.gameweekLeaderboard)!;
+</script>
+
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import { groupsStore } from '../store/groupsStore';
-import { userIsAdmin, userInGroup } from "../utils/checkPermissions";
+import { ref, computed, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import LoadingScreen from "../components/LoadingScreen.vue";
-import { leaderboardStore } from '../store/leaderboardStore';
-import LeaderboardCard from '../components/LeaderboardCard.vue';
 import "vue3-toastify/dist/index.css";
 import NoAccess from '../components/NoAccess.vue';
+import DoesNotExist from '../components/DoesNotExist.vue';
 import { userStore } from '../store/userStore';
 import Lookup from '../components/UI/Lookup.vue';
 import type { LookupOption } from '../components/UI/Lookup.vue';
 import LineChart from '../components/LineChart.vue';
-import { LineData } from '../components/LineChart.vue';
 import Tabs from '../components/UI/Tabs.vue';
 import Tab from '../components/UI/Tab.vue';
 import PageHeader from '../components/PageHeader.vue';
 import RoundedContainer from '../components/UI/RoundedContainer.vue';
 import DataGrid from '../components/UI/grid/DataGrid.vue';
 import GridCol from '../components/UI/grid/GridCol.vue';
-import { LeaderboardEntry, Gameweek, Group, Season } from '../types';
 import UsernameDisplay from '../components/UI/UsernameDisplay.vue';
 import { FunnelIcon } from '@heroicons/vue/24/solid';
 import { FunnelIcon as FunnelIconOutline } from '@heroicons/vue/24/outline';
-import { seasonsService } from '../api/seasonsService';
 import FilterButton from '../components/UI/FilterButton.vue';
 import GroupLeaderboardActionItems from '../components/UI/actionItems/GroupLeaderboard.vue';
 import GroupMobileHeader from "../components/nav/GroupMobileHeader.vue";
 import { useLayout } from "../shared";
+import { ensureGroup, ensureScope, isScopeLoaded, scopeFor } from '../api/dataObjectStore';
+import { historyChart, withMovement } from '../utils/leaderboard';
 
 const route = useRoute();
-const router = useRouter();
-const { isMobile, isMobileNav } = useLayout();
+const { isMobileNav } = useLayout();
 
-const loading = ref<boolean>(true);
-const notInGroup = ref<boolean>(false);
-const groupId = ref<string | null>(null);
-const members = ref([]);
-const isAdmin = ref<boolean>(false)
-const leaderboard = ref<Array<LeaderboardEntry>>([]);
-const currentGameweek = ref<LookupOption>();
-const gameweekLkp = ref<Array<LookupOption>>([]);
-const scores = ref([]);
-const leaderboardLastUpdated = ref<Date | null>();
-const scoresLastUpdated = ref<Date | null>();
-const error = ref<string>('');
-const leaderboardHistory = ref([]);
-const userLeaderboardHistory = ref([]);
-const positionHistory = ref<LineData>();
-const posXLabels = ref<string[]>([]);
 const hideGridFilterRow = ref<boolean>(true);
 const leaderboardGridRef = ref();
-const group = ref<Group>();
-const groupExists = ref<boolean>(true);
-const seasonLkp = ref<Array<LookupOption>>([]);
-const currentSeason = ref<LookupOption>();
 const isFilteringGw = ref<boolean>(false);
 
-onMounted(async () => {
-    fetchAllData();
-});
+const groupId = computed(() => String(route.params.id || route.query.id || ''));
+const selectedSeasonId = ref<string | null>(null);
+const selectedGameweekId = ref<string | null>(null);
 
-async function fetchAllData() {
-    try {
-        loading.value = true;
-        groupId.value = route.params.id || route.query.id;
+// #region Group
+watch(groupId, (id) => {
+    selectedSeasonId.value = null;
+    selectedGameweekId.value = null;
+    if (id) ensureGroup(id);
+}, { immediate: true });
 
-        // Fetch group details
-        const { data: groupData, error: groupError } = await groupsStore.fetchGroupById(groupId.value);
-        console.log(groupError)
-        if (groupError && groupError.code === "PGRST116") {
-            groupExists.value = false;
-            loading.value = false;
-            return;
-        }
-        if (groupError) throw new Error('Failed to load group details');
-        group.value = groupData;
-    
-        const { data: membersData, error: membersError } = await groupsStore.fetchGroupMembers(groupId.value);
-        if (membersError) throw new Error('Failed to load group members');
-        members.value = membersData || [];
-    
-        // Check if user is in the group
-        const isMember = userInGroup(members.value);
-        if (!isMember) {
-            loading.value = false;
-            notInGroup.value = true;
-            return;
-        }
-    
-        isAdmin.value = userIsAdmin(members.value);
+const groupLoaded = computed(() =>
+    isScopeLoaded(DO.group, scopeFor.group(groupId.value).key)
+    && isScopeLoaded(DO.groupSeasons, scopeFor.groupSeasons(groupId.value).key)
+);
+const group = computed(() => groupLoaded.value ? groupDs.currentRecord : undefined);
+const notInGroup = computed(() => !!group.value && !group.value.iAmMember);
+// #endregion
 
-        const { data: seasonsData, error: seasonsError } = await seasonsService.getGroupSeasons(groupId.value);
-        if (seasonsError) throw new Error('Failed to load seasons');
+// #region Season
+const seasonId = computed(() => selectedSeasonId.value ?? group.value?.active_season_id ?? null);
 
-        const sortedSeasons = seasonsData.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-        
-        seasonLkp.value = sortedSeasons.map(x => {
-            return {
-                id: x.id,
-                name: `${x.name} ${x.is_active ? '(current)' : ''}`,
-                selected: x.is_active ? true : false
-            }
-        });
-        const activeSeason = seasonLkp.value.find(x => x.selected);
-        currentSeason.value = activeSeason;
+const seasonLkp = computed<LookupOption[]>(() => (groupLoaded.value ? groupSeasonsDs.data : []).map(x => ({
+    id: x.id,
+    name: `${x.name} ${x.is_active ? '(current)' : ''}`,
+    selected: x.id === seasonId.value,
+})));
+const currentSeason = computed(() => seasonLkp.value.find(x => x.id === seasonId.value));
 
-        await loadLeaderboardData(activeSeason?.id);
-    } catch(err) {
-        console.error('Error fetching leaderboard data:', err);
-        error.value = err.message || 'An error occurred while loading leaderboard data';
-    } finally {
-        loading.value = false;
-    }
+const seasonScope = computed(() => group.value && seasonId.value ? scopeFor.seasonData(groupId.value, seasonId.value) : null);
+const historyScope = computed(() => seasonId.value ? scopeFor.leaderboardHistory(seasonId.value) : null);
+const historyLatestScope = computed(() => scopeFor.leaderboardHistoryLatest(groupId.value));
+
+watch([seasonScope, historyScope], () => {
+    if (!seasonScope.value || !group.value?.iAmMember) return;
+    ensureScope(DO.seasonLeaderboard, seasonScope.value);
+    ensureScope(DO.seasonGameweeks, seasonScope.value);
+    ensureScope(DO.leaderboardHistoryLatest, historyLatestScope.value);
+    if (historyScope.value) ensureScope(DO.leaderboardHistory, historyScope.value);
+}, { immediate: true });
+
+const seasonDataLoaded = computed(() => !!seasonScope.value
+    && isScopeLoaded(DO.seasonLeaderboard, seasonScope.value.key)
+    && isScopeLoaded(DO.seasonGameweeks, seasonScope.value.key)
+    && isScopeLoaded(DO.leaderboardHistoryLatest, historyLatestScope.value.key)
+);
+
+function setCurrentSeason(season: LookupOption | null) {
+    if (!season) return;
+    selectedSeasonId.value = String(season.id);
+    selectedGameweekId.value = null;
 }
 
-async function loadLeaderboardData(seasonId: string) {
-    try {
-        loading.value = true;
+const leaderboard = computed(() => seasonDataLoaded.value
+    ? withMovement(seasonLeaderboardDs.data, historyLatestDs.data)
+    : []
+);
 
-        const { data: leaderboardData, error: leaderboardError } = await seasonsService.getSeasonLeaderboard(seasonId)
-        if (leaderboardError) throw new Error('Failed to load leaderboard');
-        leaderboard.value = leaderboardData || [];
-    
-        if (leaderboard.value.length > 0) {
-            leaderboardLastUpdated.value = new Date(leaderboard.value[0].leaderboard_last_updated);
-        }
-        
-        // Fetch gameweeks
-        const { data: gameweeksData, error: gameweeksError } = await seasonsService.getSeasonGameweeks(seasonId);
-        if (gameweeksError) throw new Error('Failed to load gameweeks');
+const leaderboardHistory = computed(() =>
+    historyScope.value && isScopeLoaded(DO.leaderboardHistory, historyScope.value.key) ? historyDs.data : []
+);
+const userLeaderboardHistory = computed(() => leaderboardHistory.value
+    .filter(x => x.user_id === userStore.user?.id)
+    .sort((a, b) => b.gameweek - a.gameweek)
+);
+const chart = computed(() => historyChart(leaderboardHistory.value));
+const positionHistory = computed(() => chart.value.positionHistory);
+const posXLabels = computed(() => chart.value.posXLabels);
+// #endregion
 
-        if (gameweeksData.length > 0) {
-            gameweekLkp.value = gameweeksData.map(x => {
-                return {
-                    id: x.id,
-                    name: `Gameeek ${x.week_number} ${x.is_active ? '(current)' : ''}`,
-                    selected: x.is_active ? true : false
-                }
-            });
-            const activeGameweek = gameweekLkp.value.find(x => x.selected);
-            await setCurrentGameweek(activeGameweek ?? gameweekLkp.value[gameweekLkp.value.length - 1]);
-        }
-        
-        // Fetch leaderboard history
-        const { data: historyData, error: scoresError } = await seasonsService.getSeasonLeaderboardHistory(seasonId);
-        if (scoresError) throw new Error('Failed to load leaderboard history');
-        leaderboardHistory.value = (historyData || []);
+// #region Gameweek
+const gameweeks = computed(() => seasonDataLoaded.value ? seasonGameweeksDs.data : []);
+const gameweekId = computed(() => selectedGameweekId.value
+    ?? gameweeks.value.find(x => x.is_active)?.id
+    ?? gameweeks.value[gameweeks.value.length - 1]?.id
+    ?? null
+);
 
-        if (historyData.length > 0) {
-            userLeaderboardHistory.value = historyData.filter(x => x.user_id === userStore.user?.id);
-            userLeaderboardHistory.value.sort((a, b) => b.gameweek - a.gameweek);
-            mapHistoryCharts(historyData);
-        }
-    } catch (err) {
-        console.error(err);
-    } finally {
-        loading.value = false;
-    }
+const gameweekLkp = computed<LookupOption[]>(() => gameweeks.value.map(x => ({
+    id: x.id,
+    name: `Gameweek ${x.week_number} ${x.is_active ? '(current)' : ''}`,
+    selected: x.id === gameweekId.value,
+})));
+const currentGameweek = computed(() => gameweekLkp.value.find(x => x.id === gameweekId.value));
+
+const gameweekScope = computed(() => gameweekId.value
+    ? scopeFor.gameweekLeaderboard(gameweekId.value, seasonGameweeksDs.getRecordById(gameweekId.value))
+    : null
+);
+watch(gameweekScope, scope => { if (scope) ensureScope(DO.gameweekLeaderboard, scope); }, { immediate: true });
+
+function setCurrentGameweek(gameweek: LookupOption | null) {
+    if (gameweek) selectedGameweekId.value = String(gameweek.id);
 }
 
-async function setCurrentGameweek(gameweek: LookupOption) {
-    currentGameweek.value = gameweek;
+const scores = computed(() => gameweekScope.value && isScopeLoaded(DO.gameweekLeaderboard, gameweekScope.value.key)
+    ? gameweekLeaderboardDs.data.filter(x => x.gameweek_id === gameweekId.value)
+    : []
+);
+// #endregion
 
-    const { data: scoresData, error: scoresError } = await leaderboardStore.fetchGameweekScores(groupId.value, gameweek.id);
-    if (scoresError) throw new Error('Failed to load gameweek leaderboard');
-    scores.value = scoresData || [];
-    
-    if (scores.value.length > 0) {
-        scoresLastUpdated.value = leaderboard.value[0].updated_at ? new Date(leaderboard.value[0].updated_at) : null;
-    }
-}
-
-async function setCurrentSeason(season: LookupOption) {
-    currentSeason.value = season;
-    loadLeaderboardData(season.id);
-}
-
-function mapHistoryCharts(historyData: any[]) {
-    const usersMap: Record<string, {
-        username: string;
-        borderColor: string;
-        gameweekPositions: Record<number, number>; // gameweek: position
-        totalPointsPerGameweek: Record<number, number>
-    }> = {};
-
-    const gameweekSet = new Set<number>();
-
-    historyData.forEach(entry => {
-        const { user_id, username, gameweek, position, bg_colour, total_points } = entry;
-
-        gameweekSet.add(gameweek);
-
-        if (!usersMap[user_id]) {
-            usersMap[user_id] = {
-                username,
-                borderColor: bg_colour,
-                gameweekPositions: {},
-                totalPointsPerGameweek: {}
-            };
-        }
-
-        usersMap[user_id].gameweekPositions[gameweek] = position;
-        usersMap[user_id].totalPointsPerGameweek[gameweek] = total_points;
-
-    });
-
-    const sortedGameweeks = Array.from(gameweekSet).sort((a, b) => a - b);
-
-    // Format data for chart
-    positionHistory.value = Object.values(usersMap).map(user => ({
-        title: user.username,
-        borderColor: user.borderColor,
-        data: sortedGameweeks.map(gw => user.gameweekPositions[gw] ?? null),
-        totalPointsPerGameweek: sortedGameweeks.map(gw => user.totalPointsPerGameweek[gw] ?? null)
-    }));
-
-    posXLabels.value = sortedGameweeks.map(gw => `GW ${gw}`);
-}
+const loading = computed(() => !groupLoaded.value || (!!group.value?.iAmMember && !seasonDataLoaded.value));
 </script>

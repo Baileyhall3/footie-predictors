@@ -45,7 +45,7 @@
                 <RouterLink 
                     :to="notif.link" 
                     class="text-blue-600 hover:underline text-sm"
-                    @click="toggleNotificationRead(notif)"
+                    @click="markAsRead(notif)"
                 >
                     <template v-if="notif.template_data.link_text">
                         {{ notif.template_data.link_text }} →
@@ -68,29 +68,31 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * `notifications` are records of the myNotifications data object (notifications_view,
+ * saved to the notifications table), so marking as read is a single-field save on the
+ * record and deleting removes it from the data object; the bell count and every list
+ * update on their own.
+ */
 import DateUtils from '../utils/dateUtils';
 import { RoundedContainer, Dropdown } from './UI';
 import type { Notification } from '../types';
-import { notificationsService } from '../api/notificationsService';
-import { ref } from 'vue';
 import { EllipsisVerticalIcon } from '@heroicons/vue/24/solid';
 import { toast } from "vue3-toastify";
 import "vue3-toastify/dist/index.css";
 import { getPriorityBadgeClass } from '../utils/sharedFunctions';
-import { notificationsStore } from '../store/notificationsStore';
+
+type NotificationRecord = Notification & { save(): Promise<boolean>; revert(): void; delete(): Promise<void> };
 
 const props = defineProps<{
-    notifications: Notification[],
+    notifications: NotificationRecord[],
     readonly?: boolean
 }>();
 
 const emit = defineEmits<{
-    (e: 'loading'): void // not sure this will be suitable?
     (e: 'notification-deleted', notification: Notification): void
     (e: 'notification-updated', notification: Notification, field: string, newValue: any): void
 }>();
-
-const notifsLoading = ref<boolean>(false);
 
 const formatType = (type: string): string => {
   return type
@@ -98,46 +100,26 @@ const formatType = (type: string): string => {
     .replace(/\b\w/g, char => char.toUpperCase())
 }
 
-async function toggleNotificationRead(notif: Notification) {
-    try {
-        const { data, error } = await notificationsService.updateNotificationReadStatus(notif.id, !notif.read);
-        if (error) throw new Error('Failed to update read status for notification');
-
-        emit("notification-updated", notif, 'read', !notif.read);
-        refreshNotification(notif.id);
-    } catch(err) {
-        console.error(err);
+async function toggleNotificationRead(notif: NotificationRecord) {
+    notif.read = !notif.read;
+    if (await notif.save()) {
+        emit("notification-updated", notif, 'read', notif.read);
+    } else {
+        notif.revert();
     }
 }
 
-async function deleteNotification(notif: Notification) {
-    try {
-        notifsLoading.value = true;
-
-        const { success, error } = await notificationsService.deleteNotification(notif.id);
-        if (error) throw new Error('Failed to delete notification');
-
-        if (success) {
-            emit("notification-deleted", notif);
-            toast("Notification deleted.", {
-                "type": "success",
-                "position": "top-center"
-            });
-            notificationsStore.removeNotificationById(notif.id);
-            // const targetIndex = props.notifications.findIndex(n => n.id === notif.id);
-            // props.notifications.splice(targetIndex, 1);
-        }
-    } catch(err) {
-        console.error(err);
-    } finally {
-        notifsLoading.value = false;
-    }
+/** Following a notification's link marks it as read (never back to unread). */
+function markAsRead(notif: NotificationRecord) {
+    if (!notif.read) toggleNotificationRead(notif);
 }
 
-function refreshNotification(id: string) {
-    const target = props.notifications.find(n => n.id === id);
-    if (target) {
-        target.read = !target.read;
-    }
+async function deleteNotification(notif: NotificationRecord) {
+    await notif.delete();
+    emit("notification-deleted", notif);
+    toast("Notification deleted.", {
+        "type": "success",
+        "position": "top-center"
+    });
 }
 </script>

@@ -24,7 +24,7 @@
                     </div>
                     <div class="ms-2">
                         <div class="text-lg font-semibold">
-                            {{ props.achievement.name }}
+                            {{ isHidden ? '???' : props.achievement.name }}
                         </div>
                         <div>
                             <p class="text-m text-gray-600">

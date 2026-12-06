@@ -4,7 +4,7 @@
     <div>
       <!-- Welcome Message -->
       <RoundedContainer>
-        <h1 class="text-3xl font-bold text-gray-800 mb-2">Welcome{{ userStore.userProfile ? ', ' + userStore.userProfile.username : '' }}!</h1>
+        <h1 class="text-3xl font-bold text-gray-800 mb-2">Welcome{{ myProfileDs.currentRecord ? ', ' + myProfileDs.currentRecord.username : '' }}!</h1>
         <p class="text-gray-600">Track your football predictions and compete with friends.</p>
         <p class="text-gray-600">Need help getting set up? Read all about the app <router-link to="/app-info" class="text-blue-600 hover:underline">here</router-link>.</p>
       </RoundedContainer>
@@ -14,17 +14,9 @@
       </RoundedContainer> -->
     </div>
     
-    <!-- Loading State -->
-    <LoadingScreen v-if="isLoading" />
-    
-    <!-- Error State -->
-    <div v-else-if="error" class="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4 mb-6">
-      <p class="font-medium">Error loading your data</p>
-      <p class="text-sm">{{ error }}</p>
-      <button @click="fetchUserData" class="mt-2 text-sm text-red-700 underline">Try again</button>
-    </div>
-    
-    <!-- Content (only shown when not loading and no error) -->
+    <!-- Loading State (only until the user's groups are known; each section then loads on its own) -->
+    <LoadingScreen v-if="!groupsLoaded" />
+
     <div v-else>
       <!-- Groups Section -->
       <div class="mb-8">
@@ -52,14 +44,15 @@
       <div class="mb-8">
         <h2 class="text-2xl font-bold text-gray-800 mb-4">Upcoming Matches</h2>
 
-        <div v-if="upcomingMatches.length" class="bg-white rounded-lg shadow overflow-hidden p-6">
+        <LoadingContainer v-if="!matchesLoaded" />
+        <div v-else-if="upcomingMatches.length" class="bg-white rounded-lg shadow overflow-hidden p-6">
           <!-- <div class="p-4 border-b border-gray-200">
             <h3 class="font-semibold text-gray-700">Make your predictions</h3>
           </div> -->
 
-          <ScoreCard
+          <MatchesCard
             :matches="upcomingMatches.slice(0, 3)"
-            topMargin="0"
+            :topMargin="0"
           />
         </div>
         <div v-else class="bg-white rounded-lg shadow p-6 text-center">
@@ -71,7 +64,8 @@
       <div class="mb-8">
         <h2 class="text-2xl font-bold text-gray-800 mb-4">Your Rankings</h2>
         
-        <div v-if="userPositions.length" class="bg-white rounded-lg shadow overflow-hidden">
+        <LoadingContainer v-if="!leaderboardsLoaded" />
+        <div v-else-if="userPositions.length" class="bg-white rounded-lg shadow overflow-hidden">
           <div class="p-4 border-b border-gray-200">
             <h3 class="font-semibold text-gray-700">Your position in groups</h3>
           </div>
@@ -112,92 +106,73 @@
   </MainContent>
 </template>
 
-<script setup>
-import { ref, onMounted, computed } from "vue";
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const myProfileDs = getDataObjectById<any>(DO.myProfile)!;
+const userGroupsDs = getDataObjectById<any>(DO.userGroups)!;
+const upcomingMatchesDs = getDataObjectById<any>(DO.upcomingMatches)!;
+const myLeaderboardsDs = getDataObjectById<any>(DO.myLeaderboards)!;
+</script>
+
+<script setup lang="ts">
+import { computed, watch } from "vue";
 import GroupCard from "../components/GroupCard.vue";
 import { userStore } from "../store/userStore";
-import { predictionsStore } from "../store/predictionsStore";
-import { leaderboardStore } from "../store/leaderboardStore";
-import ScoreCard from "../components/ScoreCard.vue";
-import { groupsService } from "../api/groupsService";
+import MatchesCard from "../components/MatchesCard.vue";
 import LoadingScreen from "../components/LoadingScreen.vue";
+import LoadingContainer from "../components/LoadingContainer.vue";
 import { RoundedContainer } from "../components/UI";
 import MainContent from "../components/layout/MainContent.vue";
+import { ensureScope, ensureUserGroups, isScopeLoaded, myGroupIds, scopeFor } from "../api/dataObjectStore";
 
-// State
-const isLoading = ref(true);
-const error = ref(null);
-const userGroups = ref([]);
-const upcomingMatches = ref([]);
-const userPositions = ref([]);
+// The user's groups are loaded at sign-in; matches and rankings for all of them are
+// then loaded with ONE request each (previously one or two requests per group, in sequence).
+const userGroupsScope = computed(() => userStore.user ? scopeFor.userGroups(userStore.user.id) : null);
+const groupsLoaded = computed(() => !userStore.user || isScopeLoaded(DO.userGroups, userGroupsScope.value?.key));
+const groupIds = computed(() => groupsLoaded.value ? myGroupIds() : null);
 
-// Fetch all user data
-const fetchUserData = async () => {
-  try {
-    isLoading.value = true;
-    error.value = null;
-    
-    // Only fetch data if user is authenticated
-    if (userStore.isAuthenticated) {
+const matchesScope = computed(() => groupIds.value ? scopeFor.upcomingMatches(groupIds.value) : null);
+const leaderboardsScope = computed(() => groupIds.value ? scopeFor.myLeaderboards(groupIds.value) : null);
 
-      // Fetch user's groups
-      const { data: groups, error: groupsError } = await groupsService.getUserGroupsUsingView();
-      if (groupsError) throw new Error('Failed to load your groups');
-      userGroups.value = groups || [];
-      
-      // Fetch upcoming matches for predictions
-      upcomingMatches.value = [];
-      const matchesMap = new Map();  // Use a Map to track unique matches by api_match_id
+watch(() => userStore.user?.id, (userId) => { if (userId) ensureUserGroups(userId); }, { immediate: true });
+watch(matchesScope, scope => { if (scope) ensureScope(DO.upcomingMatches, scope); }, { immediate: true });
+watch(leaderboardsScope, scope => { if (scope) ensureScope(DO.myLeaderboards, scope); }, { immediate: true });
 
-      for (const group of userGroups.value) {
-        const { data: matches, error: matchesError } = await predictionsStore.fetchUpcomingMatches(group.id);
-        if (!matchesError && matches) {
-          // Add matches to the map, ensuring uniqueness based on api_match_id
-          for (const match of matches) {
-            matchesMap.set(match.api_match_id, match);
-          }
-        }
-      }
+const matchesLoaded = computed(() => isScopeLoaded(DO.upcomingMatches, matchesScope.value?.key));
+const leaderboardsLoaded = computed(() => isScopeLoaded(DO.myLeaderboards, leaderboardsScope.value?.key));
 
-      // Convert the unique matches back to an array
-      upcomingMatches.value = Array.from(matchesMap.values());
-      
-      // Sort upcoming matches by date
-      upcomingMatches.value.sort((a, b) => new Date(a.match_time) - new Date(b.match_time));
-      
-      // Fetch user's position in each group's leaderboard
-      userPositions.value = [];
-      for (const group of userGroups.value.slice(0, 5)) {
-        const { data: leaderboard, error: leaderboardError } = await leaderboardStore.fetchGroupLeaderboard(group.id, null, true);
-        if (!leaderboardError && leaderboard) {
-          const userPosition = leaderboard.find(entry => entry.user_id === userStore.user.id);
-          if (userPosition) {
-            userPositions.value.push({
-              groupId: group.id,
-              groupName: group.name,
-              position: userPosition.position,
-              totalMembers: leaderboard.length,
-              points: userPosition.total_points,
-              correctScores: userPosition.total_correct_scores
-            });
-          }
-        }
-      }
-    }
-  } catch (err) {
-    console.error('Error fetching user data:', err);
-    error.value = err.message || 'An error occurred while loading your data';
-  } finally {
-    isLoading.value = false;
+const userGroups = computed(() => groupsLoaded.value ? userGroupsDs.data : []);
+
+/** Upcoming matches across all groups, once per real-world match. */
+const upcomingMatches = computed(() => {
+  if (!matchesLoaded.value) return [];
+  const unique = new Map();
+  for (const match of upcomingMatchesDs.data) {
+    // Same API match in several groups is shown once; custom matches (no API id) by id.
+    const key = match.api_match_id ?? match.id;
+    if (!unique.has(key)) unique.set(key, match);
   }
-};
+  return Array.from(unique.values());
+});
 
-// Fetch data when component is mounted
-onMounted(async () => {
-  if (userStore.isAuthenticated) {
-    await fetchUserData();
-  } else {
-    isLoading.value = false;
-  }
+/** My position in (up to) the first five groups' active season leaderboards. */
+const userPositions = computed(() => {
+  if (!leaderboardsLoaded.value) return [];
+  return userGroups.value.slice(0, 5).flatMap(group => {
+    const leaderboard = myLeaderboardsDs.data.filter(x => x.group_id === group.id);
+    const index = leaderboard.findIndex(x => x.user_id === userStore.user?.id);
+    if (index === -1) return [];
+    const entry = leaderboard[index];
+    return [{
+      groupId: group.id,
+      groupName: group.name,
+      position: index + 1,
+      totalMembers: leaderboard.length,
+      points: entry.total_points,
+      correctScores: entry.total_correct_scores
+    }];
+  });
 });
 </script>

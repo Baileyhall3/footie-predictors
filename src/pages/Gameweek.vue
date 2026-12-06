@@ -2,14 +2,14 @@
     <LoadingScreen v-if="loading" />
     <DoesNotExist v-else-if="!gameweekExists" entity="gameweek" />
     <!-- Not in group message -->
-    <div v-if="notInGroup" class="bg-red-100 p-4 rounded-md text-red-600">
+    <div v-else-if="notInGroup" class="bg-red-100 p-4 rounded-md text-red-600">
       <p>You are not a member of this group.</p>
       <button @click="redirectToGroup" class="mt-2 px-4 py-2 bg-blue-600 text-white rounded-md">
         Go to Group
       </button>
     </div>
 
-    <div class="h-full flex flex-col min-h-0" v-else>
+    <div class="h-full flex flex-col min-h-0" v-else-if="gameweek">
       <GroupMobileHeader v-if="isMobileNav">
           <template #actions>
             <GameweekActionItems 
@@ -56,27 +56,28 @@
           <!-- <CalendarWrapper /> -->
           <template v-if="gameweek?.is_finished">
             <GameweekWinnerCard 
-              :username="gameweekWinner.username"
-              :totalPoints="gameweekWinner.total_points"
+              :username="gameweekWinner?.username"
+              :totalPoints="gameweekWinner?.total_points"
               :isCurrentUser="userIsGameweekWinner"
               :weekNumber="gameweek?.week_number"
             />
             <RoundedContainer headerText="How did you do?" collapsable>
-              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                <StatRow icon="📈" label="Position" :value="currentUserGameweekData.position" />
-                <StatRow icon="🔥" label="Total Points" :value="currentUserGameweekData.total_points" />
-                <StatRow icon="✅" label="Correct Results" :value="currentUserGameweekData.total_correct_results" />
-                <StatRow icon="🎯" label="Correct Scores" :value="currentUserGameweekData.total_correct_scores" />
+              <LoadingContainer v-if="!leaderboardLoaded" bgColor="none" />
+              <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <StatRow icon="📈" label="Position" :value="currentUserGameweekData?.position" />
+                <StatRow icon="🔥" label="Total Points" :value="currentUserGameweekData?.total_points" />
+                <StatRow icon="✅" label="Correct Results" :value="currentUserGameweekData?.total_correct_results" />
+                <StatRow icon="🎯" label="Correct Scores" :value="currentUserGameweekData?.total_correct_scores" />
               </div>
             </RoundedContainer>
           </template>
           <!-- Predictions -->
           <RoundedContainer>
             <div>
-              <template v-if="Object.keys(predictions).length > 0">
-                <ScoreCard 
+              <LoadingContainer v-if="!matchesLoaded" bgColor="none" />
+              <template v-else-if="matches.length > 0">
+                <PredictionsCard 
                     :matches="matches"
-                    :predictions="predictions"
                     :locked="gameweek?.is_locked || gameweek?.is_finished"
                     :totalPoints="userGameweekScore ?? null"
                     :includeSubmitBtn="!gameweek?.is_locked && !gameweek?.is_finished"
@@ -87,8 +88,6 @@
                     :group-scoring="groupScoring"
                     showActualAndPredictedScores
                     :deadline="gameweek?.deadline"
-                    @update-prediction="handlePredictionUpdate"
-                    @predictions-submitted="submitPredictions"
                 />
               </template>
               <p v-else class="text-gray-500">No predictions made for this gameweek yet.</p>
@@ -104,17 +103,17 @@
                 </router-link>
                 <template v-if="!gameweek?.is_finished">
                   <EditBtn v-if="!editMode" @begin-edit="editMode = true" title="Edit this gameweek" />
-                  <CancelBtn v-else @cancelled="editMode = false" title="Stop editing" />
+                  <CancelBtn v-else @cancelled="cancelEdit" title="Stop editing" />
                 </template>
               </div>
             </template>
-              <ScoreCard 
-                  v-if="matches.length > 0"
+              <LoadingContainer v-if="!matchesLoaded" bgColor="none" />
+              <MatchesCard 
+                  v-else-if="matches.length > 0"
                   :matches="matches"
                   :isAdmin="editMode && gameweek?.is_active && gameweek?.is_locked"
                   :canRemove="editMode && gameweek?.is_active && !gameweek?.is_locked"
                   :matchesClickable="gameweek?.is_locked && !editMode"
-                  @update-score="handleScoreUpdate"
                   @match-removed="handleMatchRemoved" 
                 />
               <button v-if="matchesChanged && editMode" @click="saveScores" class="w-full bg-green-600 text-white py-2 rounded-md mt-4">
@@ -183,362 +182,204 @@
     <DeleteConfirm ref="deleteConfirm" title="Delete Gameweek" message="Are you sure you want to delete this gameweek?" />
 </template>
   
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const gameweekDs = getDataObjectById<any>(DO.gameweek)!;
+const groupDs = getDataObjectById<any>(DO.group)!;
+const myGameweekMatchesDs = getDataObjectById<any>(DO.myGameweekMatches)!;
+const gameweekLeaderboardDs = getDataObjectById<any>(DO.gameweekLeaderboard)!;
+</script>
+
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { gameweeksService } from '../api/gameweeksService';
-import { groupsStore } from '../store/groupsStore';
 import { userStore } from '../store/userStore';
-import { userIsAdmin, userInGroup } from "../utils/checkPermissions";
-import { LockClosedIcon, LinkIcon, EllipsisVerticalIcon, StarIcon } from "@heroicons/vue/24/solid";
-import { predictionsService } from '../api/predictionsService';
+import { LockClosedIcon, StarIcon } from "@heroicons/vue/24/solid";
 import DateUtils from '../utils/dateUtils';
 import LoadingScreen from "../components/LoadingScreen.vue";
-import ScoreCard from '../components/ScoreCard.vue';
+import LoadingContainer from "../components/LoadingContainer.vue";
+import PredictionsCard from '../components/PredictionsCard.vue';
+import MatchesCard from '../components/MatchesCard.vue';
 import DeleteConfirm from '../components/DeleteConfirm.vue';
-import { predictionsStore } from '../store/predictionsStore';
-import { leaderboardStore } from '../store/leaderboardStore';
-import LeaderboardCard from '../components/LeaderboardCard.vue';
 import { toast } from "vue3-toastify";
 import "vue3-toastify/dist/index.css";
 import confetti from 'canvas-confetti';
-import DeadlineCountdown from '../components/UI/DeadlineCountdown.vue';
 import GameweekWinnerCard from '../components/GameweekWinnerCard.vue';
 import RoundedContainer from '../components/UI/RoundedContainer.vue';
-import Dropdown from '../components/UI/Dropdown.vue';
 import Tabs from '../components/UI/Tabs.vue';
 import Tab from '../components/UI/Tab.vue';
-import PotentialFinishGrid from '../components/PotentialFinishGrid.vue';
 import DoesNotExist from '../components/DoesNotExist.vue';
-import type { Gameweek, Prediction, GroupScoring, GwLeaderboardEntry } from '../types';
-import { copyPageLink } from '../utils/sharedFunctions';
+import type { Gameweek, GroupScoring, GwLeaderboardEntry } from '../types';
 import FilterButton from '../components/UI/FilterButton.vue';
 import DataGrid from '../components/UI/grid/DataGrid.vue';
 import GridCol from '../components/UI/grid/GridCol.vue';
 import UsernameDisplay from '../components/UI/UsernameDisplay.vue';
 import PageHeader from '../components/PageHeader.vue';
 import { CancelBtn, EditBtn, AddBtn } from '../components/UI/buttons';
-import { mapPredictions } from '../utils/sharedFunctions';
 import StatRow from '../components/StatRow.vue';
 import GroupMobileHeader from '../components/nav/GroupMobileHeader.vue';
 import GameweekActionItems from '../components/UI/actionItems/Gameweek.vue';
 import { useLayout } from '../shared';
-import CalendarWrapper from '../components/UI/calendar/CalendarWrapper.vue';
+import { ensureGroup, ensureScope, findGameweek, isScopeLoaded, scopeFor } from '../api/dataObjectStore';
+import type { Scope } from '../api/dataObjectStore';
+import { deleteGameweek as deleteGameweekAction, deleteMatches, saveMatchScores, updateGameweek } from '../api/actions';
 
 const route = useRoute();
 const router = useRouter();
 const { isMobileNav } = useLayout();
 
-const loading = ref<boolean>(true);
-const gameweekId = ref<string | null>(null);
-const gameweek = ref<Gameweek>();
-const matches = ref([]);
 const editMode = ref(false);
-const newMatch = ref({ home_team: '', away_team: '', match_time: '' });
-const predictions = ref({});
-const notInGroup = ref(false);
-const members = ref([]);
 const deleteConfirm = ref(null);
-const leaderboard = ref([]);
-const userGameweekScore = ref();
-const gameweekWinner = ref();
-const leaderboardLastUpdated = ref();
-const potentialFinishData = ref({ scoringSystem: {}, userPredictions: [] });
-const gameweekExists = ref<boolean>(true);
 const isFiltering = ref<boolean>(false);
-const groupScoring = ref<GroupScoring>();
-const currentUserGameweekData = ref<GwLeaderboardEntry>();
 
-const isAdmin = ref(false);
+const gameweekId = computed(() => String(route.params.id || route.query.id || ''));
 
-const matchesChanged = ref(false);
+// #region Loading
+// The gameweek, its matches and its standings are requested together. For the active
+// gameweek (e.g. coming from the group page) the matches and standings the group page
+// already loaded are reused, so nothing but the gameweek record itself is fetched.
+const matchesScope = ref<Scope>();
+const leaderboardScope = ref<Scope>();
 
-const canUnlockGameweek = computed(() => {
-  return new Date(gameweek.value.deadline) > new Date();
+function load(force = false) {
+  const id = gameweekId.value;
+  if (!id) return;
+  const known = findGameweek(id);
+  matchesScope.value = scopeFor.gameweekMatches(id, known);
+  leaderboardScope.value = scopeFor.gameweekLeaderboard(id, known);
+  ensureScope(DO.gameweek, scopeFor.gameweek(id), force);
+  ensureScope(DO.myGameweekMatches, matchesScope.value, force);
+  ensureScope(DO.gameweekLeaderboard, leaderboardScope.value, force);
+}
+
+watch(gameweekId, () => { editMode.value = false; load(); }, { immediate: true });
+
+const gameweekLoaded = computed(() => isScopeLoaded(DO.gameweek, scopeFor.gameweek(gameweekId.value).key));
+const gameweek = computed<Gameweek | undefined>(() => gameweekLoaded.value ? gameweekDs.currentRecord : undefined);
+const gameweekExists = computed(() => !gameweekLoaded.value || !!gameweek.value);
+
+// The group (membership, admin rights, scoring) is needed too; for a gameweek of the
+// group that was just visited it is already loaded.
+watch(() => gameweek.value?.group_id, groupId => { if (groupId) ensureGroup(groupId); }, { immediate: true });
+const groupLoaded = computed(() => !!gameweek.value && isScopeLoaded(DO.group, scopeFor.group(gameweek.value.group_id).key));
+const group = computed(() => groupLoaded.value ? groupDs.currentRecord : undefined);
+
+const loading = computed(() => !gameweekLoaded.value || (!!gameweek.value && !groupLoaded.value));
+const matchesLoaded = computed(() => isScopeLoaded(DO.myGameweekMatches, matchesScope.value?.key));
+const leaderboardLoaded = computed(() => isScopeLoaded(DO.gameweekLeaderboard, leaderboardScope.value?.key));
+// #endregion
+
+const notInGroup = computed(() => !!group.value && !group.value.iAmMember);
+const isAdmin = computed(() => !!group.value?.iAmAdmin);
+
+const groupScoring = computed<GroupScoring | undefined>(() => group.value
+  ? {
+      exact_score_points: group.value.exact_score_points,
+      correct_result_points: group.value.correct_result_points,
+      incorrect_points: group.value.incorrect_points
+    }
+  : undefined
+);
+
+const matches = computed(() => matchesLoaded.value
+  ? myGameweekMatchesDs.data.filter(m => m.gameweek_id === gameweekId.value)
+  : []
+);
+
+const leaderboard = computed<GwLeaderboardEntry[]>(() => leaderboardLoaded.value
+  ? gameweekLeaderboardDs.data.filter(x => x.gameweek_id === gameweekId.value)
+  : []
+);
+
+const currentUserGameweekData = computed(() => leaderboard.value.find(x => x.user_id == userStore.user?.id));
+const userGameweekScore = computed(() => currentUserGameweekData.value?.total_points);
+const gameweekWinner = computed(() => leaderboard.value.find(x => x.position == 1));
+const leaderboardLastUpdated = computed(() => {
+  const updatedAt = leaderboard.value[0]?.updated_at;
+  return updatedAt ? new Date(updatedAt) : null;
 });
 
-const userIsGameweekWinner = computed(() => {
-  return gameweek.value?.is_finished && gameweekWinner.value.user_id === userStore.user?.id;
-});
-  
-onMounted(async () => {
-  await fetchGameweek();
-});
-  
-async function fetchGameweek() {
-  try {
-    loading.value = true;
-    gameweekId.value = route.params.id || route.query.id;
-  
-    const { data, error } = await gameweeksService.getGameweekByIdUsingView(gameweekId.value);
-    if (error) {
-      if (error.code === "PGRST116") {
-          gameweekExists.value = false;
-          loading.value = false;
-          throw new Error('Failed to load gameweek details');
-      }
-    }
-    gameweek.value = data;
-  
-    const { data: membersData, error: membersError } = await groupsStore.fetchGroupMembers(data.group_id);
-    if (membersError) throw new Error('Failed to load group members');
-    members.value = membersData || [];
-  
-    // Check if user is in the group
-    const isMember = userInGroup(members.value);
-    if (!isMember) {
-      loading.value = false;
-      notInGroup.value = true;
-      return;
-    }
-  
-    isAdmin.value = userIsAdmin(members.value);
-  
-    // Fetch leaderboard
-    const { data: leaderboardData, error: leaderboardError } = await leaderboardStore.fetchGameweekScores(gameweek.value.group_id, gameweek.value.id);
-    if (leaderboardError) throw new Error('Failed to load leaderboard');
-    leaderboard.value = leaderboardData || [];
+const userIsGameweekWinner = computed(() =>
+  !!gameweek.value?.is_finished && gameweekWinner.value?.user_id === userStore.user?.id
+);
 
-    currentUserGameweekData.value = leaderboard.value.find(x => x.user_id == userStore.user?.id);
-    
-    if (leaderboard.value.length > 0) {
-      leaderboardLastUpdated.value = leaderboard.value[0].updated_at ? new Date(leaderboard.value[0].updated_at) : null;
-    }
-    
-    if (leaderboard.value.length > 0) {
-      userGameweekScore.value = leaderboard.value.find(x => x.user_id == userStore.user?.id).total_points;
-      gameweekWinner.value = leaderboard.value.find(x => x.position == 1);
-    }
-  
-    // Fetch both matches and predictions
-    const [{ data: matchData }, { data: predictionsData }] = await Promise.all([
-      gameweeksService.getMatches(gameweekId.value),
-      predictionsService.getUserGameweekPredictions(userStore.user?.id, gameweekId.value)
-    ]);
-  
-    const { data: groupData, error: groupError } = await groupsStore.fetchGroupById(gameweek.value.group_id);
-    if (groupError) throw new Error('Failed to load group');
-
-    groupScoring.value = { 
-      exact_score_points: groupData.exact_score_points,
-      correct_result_points: groupData.correct_result_points,
-      incorrect_points: groupData.incorrect_points
-    }
-  
-    const { data: gameweekPredictions, error: gameweekPredictionsError } = await predictionsService.getGameweekPredictions(gameweek.value.id);
-    if (gameweekPredictionsError) throw new Error('Failed to load all gameweek predictions')
-  
-    const formattedMatches = mapPredictions(predictionsData, matchData);
-    predictions.value = formattedMatches.predictions;
-    matches.value = formattedMatches.matches;
-
-    loading.value = false;
-
-    if (gameweekWinner.value.user_id === userStore.user?.id && gameweek.value.is_finished) {
-      triggerConfetti();
-    }
-  
-    mapPotentialFinishData(leaderboardData, groupData, matchData, gameweekPredictions);
-  } catch (err) {
-    console.error(err);
-  } finally {
-    loading.value = false;
+// Celebrate (once per visit of a gameweek) when the current user won it.
+const celebrated = new Set<string>();
+watch(userIsGameweekWinner, (isWinner) => {
+  if (isWinner && !celebrated.has(gameweekId.value)) {
+    celebrated.add(gameweekId.value);
+    triggerConfetti();
   }
-}
+}, { immediate: true });
 
-function mapPotentialFinishData(leaderboardData: any[], groupData: any, matchData: any[], predictionsData: any[]) {
-  potentialFinishData.value.scoringSystem = { 
-    exactScorePoints: groupData.exact_score_points,
-    correctResultPoints: groupData.correct_result_points,
-    incorrectResultPoints: groupData.incorrect_points
-  };
-
-  const users = leaderboardData.map(user => ({
-    userId: user.user_id,
-    username: user.username,
-    currentPoints: user.total_points,
-    currentPosition: user.position,
-  }));
-
-  const predictions = predictionsData.map(pred => ({
-    userId: pred.user_id,
-    matchId: String(pred.match_id), // make sure matchId is a string
-    homeScore: pred.predicted_home_score,
-    awayScore: pred.predicted_away_score
-  }));
-
-  // Group predictions by userId
-  const predictionsByUser = predictions.reduce((acc, pred) => {
-    if (!acc[pred.userId]) acc[pred.userId] = [];
-    acc[pred.userId].push({
-      matchId: pred.matchId,
-      homeScore: pred.homeScore,
-      awayScore: pred.awayScore
-    });
-    return acc;
-  }, {} as Record<string, Prediction[]>);
-
-  // Combine into UserPrediction[]
-  potentialFinishData.value.userPredictions = users.map(user => ({
-    username: user.username,
-    userId: user.userId,
-    currentPoints: user.currentPoints,
-    currentPosition: user.currentPosition,
-    predictions: predictionsByUser[user.userId] || []
-  }));
-}
+const matchesChanged = computed(() => matches.value.some(m => m.hasChanges));
 
 function handleTabSelected(index: number) {
+  cancelEdit();
+}
+
+/** Leaves edit mode, discarding final scores that weren't saved. */
+function cancelEdit() {
   editMode.value = false;
+  for (const match of matches.value) {
+    if (match.hasChanges) match.revert();
+  }
 }
 
 async function changeGameWeekActiveStatus() {
-  const { data, error } = await gameweeksService.updateGameweek(gameweek.value.id, {
-    is_active: !gameweek.value.is_active
+  const { error } = await updateGameweek(gameweek.value!, { is_active: !gameweek.value!.is_active });
+  if (error) return;
+  toast("Gameweek active status changed.", {
+    "type": "info",
+    "position": "top-center"
   });
-  
-  if (!error) {
-    toast("Gameweek active status changed.", {
-      "type": "info",
-      "position": "top-center"
-    });
-    window.location.reload();
-  }
+  // Whether this is the active gameweek decides which scopes hold its matches/standings
+  // (the action already reloaded the gameweek and the group's active gameweek data).
+  load();
 }
 
 async function changeGameWeekLockedStatus() {
-  const { data, error } = await gameweeksService.updateGameweek(gameweek.value.id, {
-    is_locked: !gameweek.value.is_locked
+  const { error } = await updateGameweek(gameweek.value!, { is_locked: !gameweek.value!.is_locked });
+  if (error) return;
+  toast("Gameweek locked status changed.", {
+    "type": "info",
+    "position": "top-center"
   });
-  
-  if (!error) {
-    toast("Gameweek locked status changed.", {
-      "type": "info",
-      "position": "top-center"
-    });
-    window.location.reload();
-  }
+  load();
 }
 
 const deleteGameweek = async () => {
   const confirmed = await deleteConfirm.value?.show();
-  if (confirmed) {
-    try {
-      loading.value = true;
-      const { success, error: deleteError } = await gameweeksService.deleteGameweek(gameweekId.value)
-      
-      if (deleteError) throw new Error('Failed to delete gameweek');
-      
-      // Redirect to groups page
-      router.push(`/group/${gameweek.value.group_id}`);
-    } catch (err) {
-      err.value = err.message || 'An error occurred while deleting the gameweek';
-    } finally {
-      loading.value = false;
-      showDeleteConfirmation.value = false;
-    }
-  } else {
-    console.log("Deletion cancelled!");
-  }
+  if (!confirmed) return;
+
+  const groupId = gameweek.value!.group_id;
+  const { error } = await deleteGameweekAction(gameweek.value!);
+  if (error) return;
+  router.push(`/group/${groupId}`);
 };
-  
-async function submitPredictions() {
-  try {
-    loading.value = true;
-    
-    console.log('predictionsss: ', predictions.value);
-  
-    const predictionsToSubmit = Object.entries(predictions.value).map(
-      ([matchId, prediction]) => ({
-        match_id: matchId,
-        predicted_home_score: prediction.predicted_home_score ?? 0,
-        predicted_away_score: prediction.predicted_away_score ?? 0
-      })
-    );
-  
-    const { success, error} = await predictionsService.submitPredictions(userStore.user.id, predictionsToSubmit);
-    if (error) {
-      toast("An error occurred while submitting your predictions.", {
-        "type": "error",
-        "position": "top-center"
-      });
-      throw new Error("An error occurred while submitting your predictions.")
-    } else if (success) {
-      toast("Your predictions have been saved!", {
-        "type": "success",
-        "position": "top-center"
-      });
-    }
-  } catch(err) {
-    console.error(err);
-  } finally {
-    loading.value = false;
-  }
-}
 
 async function saveScores() {
-  loading.value = true;
-  const customMatches = matches.value.filter(x => !x.api_match_id);
-  for (const match of customMatches) {
-    try {
-      if (
-        match.final_home_score !== match.previous_home_score || 
-        match.final_away_score !== match.previous_away_score
-      ) {
-        await predictionsStore.updateMatchScore(match.id, match.final_home_score, match.final_away_score);
-        // await predictionsService.calculateMatchScores(match.id);
-      }
-    } catch(err) {
-      console.error(err);      
-    }
+  const changed = matches.value.filter(m => !m.api_match_id && m.hasChanges);
+  const { error } = await saveMatchScores(changed);
+  if (error) {
+    toast("An error occurred while saving the final scores.", {
+      "type": "error",
+      "position": "top-center"
+    });
+    return;
   }
-  
+
   toast("Final scores have been saved!", {
     "type": "success",
     "position": "top-center"
   });
-  
-  loading.value = false;
   editMode.value = false;
-  matchesChanged.value = false;
-  fetchGameweek();
-  
 }
 
-const handlePredictionUpdate = ({ matchId, field, value }) => {
-    if (!predictions.value[matchId]) {
-        predictions.value[matchId] = { predicted_home_score: 0, predicted_away_score: 0 };
-    }
-    predictions.value[matchId][field] = value;
-};
-
-const handleScoreUpdate = ({ matchId, field, value }) => {
-    const match = matches.value.find(m => m.id === matchId);
-
-    if (match) {
-        match[field] = value;
-        matchesChanged.value = true;
-    } else {
-        console.error(`Match with ID ${matchId} not found.`);
-    }
-};
-
-const handleMatchRemoved = async(matchId) => {
-  const match = matches.value.find(m => m.id === matchId);
-
-    if (match) {
-        try {
-          const { data, error } = await gameweeksService.deleteMatch(matchId);
-          
-          // if (!error) {
-          //   mapPredictions();
-          // }
-        } catch (err) {
-          console.error(err);
-        }
-    } else {
-        console.error(`Match with ID ${matchId} not found.`);
-    }
+const handleMatchRemoved = async (matchId: string) => {
+  await deleteMatches([matchId]);
 }
 
 const triggerConfetti = () => {
@@ -548,10 +389,8 @@ const triggerConfetti = () => {
     origin: { y: 0.6 }, // Adjust origin for better effect
   });
 };
-  
-function redirectToGroup() {
-  router.push(`/group/${gameweek.value.group_id}`);
-}
 
+function redirectToGroup() {
+  router.push(`/group/${gameweek.value?.group_id}`);
+}
 </script>
-  

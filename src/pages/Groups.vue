@@ -13,7 +13,7 @@
               </div>
           </div>
         </div>
-        <SearchBar2 v-model="searchQuery" @update:model-value="handleSearchQuery" placeholder="Search for group..." />
+        <SearchBar2 v-model="searchQuery" placeholder="Search for group..." />
       </div>
         
         <div v-if="userGroups.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -54,72 +54,39 @@
   </MainContent>
 </template>
 
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const allGroupsDs = getDataObjectById<any>(DO.allGroups)!;
+</script>
+
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { ref, computed } from "vue";
 import GroupCard from "../components/GroupCard.vue";
 import { userStore } from "../store/userStore";
 import LoadingScreen from "../components/LoadingScreen.vue";
-import { groupsService } from "../api/groupsService";
 import type { Group } from "../types";
 import { AddBtn } from "../components/UI/buttons";
 import { SearchBar2 } from '../components/UI/input';
 import MainContent from "../components/layout/MainContent.vue";
+import { ensureScope, isScopeLoaded, scopeFor } from "../api/dataObjectStore";
 
-const isLoading = ref<boolean>(true);
-const error = ref<string | null>(null);
-const userGroups = ref<Array<Group>>([]);
-const publicGroups = ref<Array<Group>>([]);
-const privateGroups = ref<Array<Group>>([]);
 const searchQuery = ref<string>('');
-const allGroups = ref<Array<Group>>([]);
 
-const fetchUserData = async () => {
-  try {
-    isLoading.value = true;
-    error.value = null;
-    
-    const { data: groups, error: groupsError } = await groupsService.getAllGroupsUsingView();
-    if (groupsError) throw new Error('Failed to load groups');
+if (userStore.isAuthenticated) ensureScope(DO.allGroups, scopeFor.allGroups());
 
-    if (groups.length > 0) {
-      allGroups.value = groups;
-      userGroups.value = groups.filter(x => x.iAmMember && !x.joinRequestSent);
-      publicGroups.value = groups.filter(x => x.is_public && !x.iAmMember);
-      privateGroups.value = groups.filter(x => !x.is_public && (!x.iAmMember || x.joinRequestSent));
-    }
-  } catch (err) {
-    console.error('Error fetching user data:', err);
-    error.value = err.message || 'An error occurred while loading your data';
-  }
-  isLoading.value = false;
-};
+const isLoading = computed(() => userStore.isAuthenticated && !isScopeLoaded(DO.allGroups, scopeFor.allGroups().key));
 
-function handleSearchQuery() {
-  if (searchQuery.value.trim()) {
-    const query = searchQuery.value.toLowerCase();
-    userGroups.value = allGroups.value.filter(
-      x => x.iAmMember && !x.joinRequestSent && x.name.toLowerCase().includes(query)
-    );
-    publicGroups.value = allGroups.value.filter(
-      x => x.is_public && !x.iAmMember && x.name.toLowerCase().includes(query)
-    );
-    privateGroups.value = allGroups.value.filter(
-      x => !x.is_public && (!x.iAmMember || x.joinRequestSent) && x.name.toLowerCase().includes(query)
-    );
-  } else {
-    // Reset to original filtered lists
-    userGroups.value = allGroups.value.filter(x => x.iAmMember && !x.joinRequestSent);
-    publicGroups.value = allGroups.value.filter(x => x.is_public && !x.iAmMember);
-    privateGroups.value = allGroups.value.filter(x => !x.is_public && (!x.iAmMember || x.joinRequestSent));
-  }
-}
-
-
-onMounted(async () => {
-  if (userStore.isAuthenticated) {
-    await fetchUserData();
-  } else {
-    isLoading.value = false;
-  }
+const filteredGroups = computed<Group[]>(() => {
+  if (isLoading.value) return [];
+  const query = searchQuery.value.trim().toLowerCase();
+  return query
+    ? allGroupsDs.data.filter(x => x.name.toLowerCase().includes(query))
+    : allGroupsDs.data;
 });
+
+const userGroups = computed(() => filteredGroups.value.filter(x => x.iAmMember && !x.joinRequestSent));
+const publicGroups = computed(() => filteredGroups.value.filter(x => x.is_public && !x.iAmMember));
+const privateGroups = computed(() => filteredGroups.value.filter(x => !x.is_public && (!x.iAmMember || x.joinRequestSent)));
 </script>

@@ -13,13 +13,20 @@
             <!-- Right: Actions -->
             <div class="flex items-center gap-3">
                 <FavouriteGroupIcon 
-                    v-if="userStore.userProfile?.favourite_group_id"
+                    v-if="myProfileDs.currentRecord?.favourite_group_id"
                 />
                 <NotificationBell v-if="userStore.isAuthenticated" />
             </div>
         </div>
     </header>
 </template>
+
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../../api/dataObjectStore';
+
+const myProfileDs = getDataObjectById<any>(DO.myProfile)!;
+</script>
 
 <script setup lang="ts">
 import { userStore } from '../../store/userStore';
