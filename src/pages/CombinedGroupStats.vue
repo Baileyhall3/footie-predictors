@@ -51,23 +51,21 @@
     </div>
 </template>
 
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const statsDs = getDataObjectById<any>(DO.seasonStats)!;
+</script>
+
 <script setup lang="ts">
 import RoundedContainer from '../components/UI/RoundedContainer.vue';
 import StatRow from '../components/StatRow.vue';
 import Podium from '../components/Podium.vue';
-import { ref, onMounted } from 'vue';
-import { groupsService } from '../api/groupsService';
+import { computed, watch } from 'vue';
 import { userStore } from '../store/userStore';
 import LoadingContainer from '../components/LoadingContainer.vue';
-import { seasonsService } from '../api/seasonsService';
-
-const loading = ref(false);
-const bestAvgPoints = ref([]);
-const bestScoreAccuracy = ref([]);
-const bestCorrectScores = ref([]);
-const mostGameweekWins = ref([]);
-const groupOrSeasonStats = ref([]);
-const userStats = ref([]);
+import { ensureScope, isScopeLoaded, scopeFor } from '../api/dataObjectStore';
 
 export interface IProps {
     groupId: string;
@@ -75,44 +73,20 @@ export interface IProps {
 }
 const props = defineProps<IProps>();
 
-onMounted(() => {
-    fetchStatsData();
-});
+const statsScope = computed(() => scopeFor.stats(props.groupId, props.seasonId));
+watch(statsScope, scope => ensureScope(DO.seasonStats, scope), { immediate: true });
 
-async function fetchStatsData() {
-    try {
-        loading.value = true;
+const loading = computed(() => !isScopeLoaded(DO.seasonStats, statsScope.value.key));
+const groupOrSeasonStats = computed(() => loading.value ? [] : statsDs.data);
 
-        let statsError = null;
-        let statsData = [];
+const userStats = computed(() =>
+    groupOrSeasonStats.value.find(x => x.user_id === userStore.user?.id) ?? {}
+);
 
-        if (!props.seasonId) {
-            const { data: groupStatsData, error: groupStatsError } = await groupsService.getGroupStats(props.groupId);
-            statsError = groupStatsError;
-            statsData = groupStatsData;
-        } else {
-            const { data: seasonStatsData, error: seasonStatsError } = await seasonsService.getSeasonStats(props.seasonId);
-            statsError = seasonStatsError;
-            statsData = seasonStatsData;
-        }
-
-        if (statsError) throw new Error('Failed to load stats');
-        groupOrSeasonStats.value = statsData || [];
-        if (statsData.length > 0) {
-            const userRecord = statsData.find(x => x.user_id === userStore.user?.id);
-            userStats.value = userRecord;
-    
-            bestAvgPoints.value = getTopOrBottomThree(statsData, 'avg_points_per_gameweek');
-            bestScoreAccuracy.value = getTopOrBottomThree(statsData, 'correct_score_ratio_percent');
-            bestCorrectScores.value = getTopOrBottomThree(statsData, 'total_correct_scores');
-            mostGameweekWins.value = getTopOrBottomThree(statsData, 'gameweek_wins');
-        }
-    } catch(err) {
-        console.error(err);
-    } finally {
-        loading.value = false;
-    }
-}
+const bestAvgPoints = computed(() => getTopOrBottomThree(groupOrSeasonStats.value, 'avg_points_per_gameweek'));
+const bestScoreAccuracy = computed(() => getTopOrBottomThree(groupOrSeasonStats.value, 'correct_score_ratio_percent'));
+const bestCorrectScores = computed(() => getTopOrBottomThree(groupOrSeasonStats.value, 'total_correct_scores'));
+const mostGameweekWins = computed(() => getTopOrBottomThree(groupOrSeasonStats.value, 'gameweek_wins'));
 
 function getTopOrBottomThree(array: any[], field: string, order = 'desc') {
     if (!Array.isArray(array) || array.length === 0) return [];

@@ -1,5 +1,5 @@
 <template>
-    <button v-if="userStore.userProfile?.favourite_group_id === props.group.id" 
+    <button v-if="myProfileDs.currentRecord?.favourite_group_id === props.group.id" 
         @click="toggleGroupFavourite(false)" 
         class="me-2" 
         title="Remove as favourite group"
@@ -73,9 +73,17 @@
     <CreateSeason :group="props.group" ref="createSeasonDialog" />
 </template>
 
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../../../api/dataObjectStore';
+
+const myProfileDs = getDataObjectById<any>(DO.myProfile)!;
+</script>
+
 <script setup lang="ts">
 import { ref } from "vue";
 import { userStore } from "../../../store/userStore";
+import { setFavouriteGroup } from "../../../api/actions";
 import { LinkIcon, EllipsisVerticalIcon, StarIcon } from "@heroicons/vue/24/solid";
 import { StarIcon as StarOutlineIcon } from "@heroicons/vue/24/outline";
 import Dropdown from "../Dropdown.vue";
@@ -97,7 +105,7 @@ const createNotificationDialog = ref(null);
 const createSeasonDialog = ref(null);   
 
 function toggleGroupFavourite(isFavourite: boolean) {
-    userStore.updateFavouriteGroup(isFavourite ? props.group : null);
+    setFavouriteGroup(isFavourite ? props.group.id : null);
     toast(`Group ${isFavourite ? 'set' : 'removed'} as favourite!`, {
         "type": "success",
         "position": "top-center"

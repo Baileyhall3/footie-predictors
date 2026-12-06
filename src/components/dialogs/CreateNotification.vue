@@ -115,7 +115,7 @@ import { TextEditor } from '../UI/input';
 import type { NotificationType, NotificationPriority, NotificationTemplateData } from '../../types';
 import LoadingContainer from '../../components/LoadingContainer.vue';
 import { getPriorityBadgeClass } from '../../utils/sharedFunctions';
-import { groupsService } from '../../api/groupsService';
+import { notifyGroup } from '../../api/actions';
 import { toast } from "vue3-toastify";
 import "vue3-toastify/dist/index.css";
 
@@ -186,7 +186,7 @@ const togglePriorityDropdown = () => {
 async function createNotification() {
     try {
 
-        const { error } = await groupsService.createGroupNotification(notification.value);
+        const { error } = await notifyGroup(notification.value);
         if (error) {
             errorMsg.value = error;
             throw new Error;

@@ -1,12 +1,10 @@
 import { createApp } from 'vue';
 import { createHead } from '@vueuse/head';
-import App from './App.vue';
-import router from './router';
 import './assets/tailwind.css';
 import '@fortawesome/fontawesome-free/css/all.min.css';
 import { userStore } from './store/userStore';
 import { supabase } from './api/supabase';
-import { hasAuthState, getAuthState } from './utils/authPersistence';
+import { initDataObjects } from './api/dataObjectStore';
 import VueToastify from "vue3-toastify";
 import PrimeVue from 'primevue/config';
 import DatePicker from 'primevue/datepicker';
@@ -14,21 +12,8 @@ import '@primevue/themes/aura'
 import 'primeicons/primeicons.css';
 
 
-// Initialize the app
-const app = createApp(App);
-const head = createHead();
-
-// Create a global auth state flagd
+// Create a global auth state flag
 let authInitialized = false;
-
-// Add a global property to check if auth is initialized
-app.config.globalProperties.$authInitialized = () => authInitialized;
-
-// Make auth state available in all components
-app.provide('userStore', userStore);
-
-// Use plugins
-app.use(head);
 
 // Initialize Supabase auth before mounting the app
 async function initializeAuth() {
@@ -45,22 +30,42 @@ async function initializeAuth() {
     return false;
   }
 }
-app.use(VueToastify, {
-  position: "top-center",
-  duration: 3000,
-  theme: "light",
-});
-app.use(PrimeVue, {
-  ripple: true,
-  unstyled: false
-});
-app.component('DatePicker', DatePicker);
+async function bootstrap() {
+  await initializeAuth();
 
-// Initialize auth and then mount the app
-initializeAuth().then(() => {
-  // Add router after auth is initialized
+  // Data objects must exist before any consumer module is evaluated, because consumers
+  // call getDataObjectById() at module level. App and router (and with it every page) are
+  // therefore imported only after the DataObjectManager has been initialised.
+  await initDataObjects(supabase);
+
+  const [{ default: App }, { default: router }] = await Promise.all([
+    import('./App.vue'),
+    import('./router'),
+  ]);
+
+  const app = createApp(App);
+  const head = createHead();
+
+  // Add a global property to check if auth is initialized
+  app.config.globalProperties.$authInitialized = () => authInitialized;
+
+  // Make auth state available in all components
+  app.provide('userStore', userStore);
+
+  app.use(head);
+  app.use(VueToastify, {
+    position: "top-center",
+    duration: 3000,
+    theme: "light",
+  });
+  app.use(PrimeVue, {
+    ripple: true,
+    unstyled: false
+  });
+  app.component('DatePicker', DatePicker);
+
   app.use(router);
-  
-  // Mount the app
   app.mount('#app');
-});
+}
+
+bootstrap();

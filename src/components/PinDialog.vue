@@ -36,7 +36,7 @@
 
 <script setup lang="ts">
 import { nextTick, ref } from "vue";
-import { groupsService } from "../api/groupsService";
+import { verifyGroupPin } from '../api/actions';
 
 const props = defineProps<{
     groupId: string;
@@ -62,7 +62,7 @@ const show = () => {
 const confirm = async () => {
     try {
         const enteredPin = pin.value.join("")
-        const isValid = await groupsService.verifyGroupPin(props.groupId, enteredPin)
+        const isValid = await verifyGroupPin(props.groupId, enteredPin)
 
         if (isValid) {
             emit("submit-pin", enteredPin)

@@ -8,7 +8,7 @@
             <div class="flex items-center space-x-2">
                 <component
                     :is="props.includeProfileLink ? 'router-link' : 'span'"
-                    :to="props.includeProfileLink ? `/user-group-profile/${props.groupId}/${member.id}` : undefined"
+                    :to="props.includeProfileLink ? `/user-group-profile/${props.groupId}/${member.user_id}` : undefined"
                 >
                     <div class="flex items-center space-x-2">
                         <div v-if="member.profile_picture_url" class=" w-6 h-6 flex items-center justify-center rounded-full overflow-hidden me-2">
@@ -22,22 +22,22 @@
                         {{ member.username }}
                     </div>
                 </component>
-                <span v-if="member.id === userStore.user?.id" title="You">
+                <span v-if="member.user_id === userStore.user?.id" title="You">
                     <StarIcon class="size-5 text-yellow-300" />
                 </span>
                 <template v-if="props.groupOwner">
-                    <span v-if="member.is_admin && groupOwner.id !== member.id" class="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">
+                    <span v-if="member.is_admin && groupOwner.id !== member.user_id" class="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">
                         Admin
                     </span>
                     <span title="User is the owner of this group">
-                        <Crown v-if="groupOwner.id === member.id" class="size-5 text-xs text-yellow-300 me-1" />
+                        <Crown v-if="groupOwner.id === member.user_id" class="size-5 text-xs text-yellow-300 me-1" />
                     </span>
                 </template>
             </div>
 
             <slot name="additionalContent" v-bind="{ member }"></slot>
 
-            <Dropdown v-if="isAdmin && userStore.user?.id !== member.id && groupOwner.id !== member.id">
+            <Dropdown v-if="isAdmin && userStore.user?.id !== member.user_id && groupOwner.id !== member.user_id">
                 <template #items>
                     <button
                         @click="updateAdminStatus(member)"
@@ -49,7 +49,7 @@
 
                     <RouterLink
                         v-if="props.groupId && props.includeProfileLink"
-                        :to="`/user-group-profile/${props.groupId}/${member.id}`"
+                        :to="`/user-group-profile/${props.groupId}/${member.user_id}`"
                         class="dropdown-item item-separator text-blue-600"
                     >
                         Group Profile

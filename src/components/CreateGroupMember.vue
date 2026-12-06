@@ -33,7 +33,7 @@
 
 <script setup lang="ts">
 import { ref, nextTick } from "vue";
-import { groupsService } from "../api/groupsService";
+import { addFakeUser } from "../api/actions";
 
 const props = defineProps<{
   groupId?: string,
@@ -63,7 +63,7 @@ const confirm = async() => {
   }
   else {
     try {
-      const { data: createdUser, error: createdUserError } = await groupsService.addFakeUserToGroup(props.groupId, username.value, false, props.seasonId);
+      const { data: createdUser, error: createdUserError } = await addFakeUser(props.groupId, username.value, props.seasonId);
       if (createdUserError) {
         errorMessage.value = createdUserError;
         throw new Error('Failed to create user');

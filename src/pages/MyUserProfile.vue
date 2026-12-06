@@ -1,10 +1,10 @@
 <template>
-    <div v-if="userStore.userProfile" class="flex flex-col h-full">
+    <div v-if="myProfileDs.currentRecord" class="flex flex-col h-full">
         <PageHeader>
             <template #header>
                 <img 
-                    v-if="userStore.userProfile?.profile_picture_url"
-                    :src="userStore.userProfile?.profile_picture_url" 
+                    v-if="myProfileDs.currentRecord?.profile_picture_url"
+                    :src="myProfileDs.currentRecord?.profile_picture_url" 
                     class="w-10 h-10 flex-shrink-0 rounded-full" 
                     alt="Person Picture"
                 />
@@ -13,16 +13,16 @@
                     class="relative flex items-center justify-center overflow-hidden rounded-full bg-muted shadow-xs shadow-black/10 group"
                 >
                     <img 
-                        v-if="userStore.userProfile?.profile_picture_url"
-                        :src="userStore.userProfile?.profile_picture_url" 
+                        v-if="myProfileDs.currentRecord?.profile_picture_url"
+                        :src="myProfileDs.currentRecord?.profile_picture_url" 
                         class="w-10 h-10 flex-shrink-0 rounded-full" 
                         alt="Person Picture"
                     />
                     <div v-else
                         class="flex items-center justify-center rounded-full w-10 h-10 text-white text-sm font-medium"
-                        :style="{ backgroundColor: userStore.userProfile.bg_colour || '#ccc' }"
+                        :style="{ backgroundColor: myProfileDs.currentRecord?.bg_colour || '#ccc' }"
                     >
-                        {{ userStore.userProfile.username.charAt(0).toUpperCase() }}
+                        {{ myProfileDs.currentRecord?.username.charAt(0).toUpperCase() }}
                     </div>
 
                     <!-- Image Plus button -->
@@ -36,7 +36,7 @@
                     </button>
                 </div>
                 
-                <h2 class="text-2xl font-bold truncate">{{ userStore.userProfile?.username }}</h2>
+                <h2 class="text-2xl font-bold truncate">{{ myProfileDs.currentRecord?.username }}</h2>
             </template>
             <template #actionItems>
                 <Dropdown>
@@ -58,7 +58,7 @@
                 </Dropdown>
             </template>
             <!-- <template #details>
-                <p class="text-gray-500">{{ userStore.userProfile?.username }}</p>
+                <p class="text-gray-500">{{ myProfileDs.currentRecord?.username }}</p>
             </template> -->
         </PageHeader>
         <Tabs>
@@ -71,7 +71,7 @@
                         </div>
                         <div>
                             <label class="block font-medium">Email</label>
-                            <input v-model="userStore.userProfile.email" class="w-full border p-2 rounded-md" disabled />
+                            <input :value="myProfileDs.currentRecord?.email" class="w-full border p-2 rounded-md" disabled />
                         </div>
                         <div>
                             <label class="block font-medium">Account ID</label>
@@ -97,7 +97,7 @@
                 <RoundedContainer headerText="Favourite Group">
                     <span class="text-gray-500 text-sm">This can be set using the ⭐️ icon at the top of a group's page.</span>
                     <div>
-                        <input :value="userStore.userProfile?.favourite_group" class="w-full border p-2 rounded-md" disabled />
+                        <input :value="myProfileDs.currentRecord?.favourite_group" class="w-full border p-2 rounded-md" disabled />
                     </div>
                 </RoundedContainer>
 
@@ -118,7 +118,7 @@
             <Tab header="Stats">
                 <div class="pb-4">
                     <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-4">
-                        <SearchBar2 v-if="groupStats.length > 0" v-model="searchQuery" @update:model-value="handleSearchQuery" placeholder="Search for group..." />
+                        <SearchBar2 v-if="allGroupStats.length > 0" v-model="searchQuery" placeholder="Search for group..." />
                     </div>
     
                     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" v-if="groupStats.length > 0">
@@ -154,8 +154,18 @@
     />
 </template>
 
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const myProfileDs = getDataObjectById<any>(DO.myProfile)!;
+const myAchievementsDs = getDataObjectById<any>(DO.myAchievements)!;
+const myPreferencesDs = getDataObjectById<any>(DO.myNotificationPreferences)!;
+const myStatsDs = getDataObjectById<any>(DO.myStats)!;
+</script>
+
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { RoundedContainer, Tab, Tabs, Dialog, Dropdown } from '../components/UI';
 import PageHeader from '../components/PageHeader.vue';
 import { userStore } from '../store/userStore';
@@ -167,130 +177,103 @@ import DateUtils from '../utils/dateUtils';
 import NewDisplayPicture from '../components/dialogs/NewDisplayPicture.vue';
 import { PaintBrushIcon } from "@heroicons/vue/24/solid";
 import { SaveBtn, CancelBtn, EditBtn } from '../components/UI/buttons';
-import { notificationsService } from '../api/notificationsService';
-import type { NotificationPreference, Achievement } from '../types';
+import type { UserStats } from '../types';
 import NotificationPreferences from '../components/NotificationPreferences.vue';
 import LoadingScreen from '../components/LoadingScreen.vue';
-import { userService } from '../api/userService';
 import AchievementCard from '../components/UI/AchievementCard.vue';
 import DeleteConfirm from "../components/DeleteConfirm.vue";
 import MainContent from '../components/layout/MainContent.vue';
-import { groupsService } from '../api/groupsService';
 import StatRow from '../components/StatRow.vue';
 import GroupCard from '../components/GroupCard.vue';
-import { UserStats } from '../types';
 import { SearchBar2 } from '../components/UI/input';
 import NoGroupsJoined from '../components/UI/NoGroupsJoined.vue';
 import { LucideImagePlus } from 'lucide-vue-next';
+import { ensureScope, isScopeLoaded, scopeFor } from '../api/dataObjectStore';
+import { updateProfile } from '../api/actions';
 
 const router = useRouter();
 const errorMessage = ref('');
 const displayPictureDialog = ref(null);
-const userData = ref({ username: userStore.userProfile.username });
-const preferences = ref<Array<NotificationPreference>>([]);
-const achievements = ref<Array<Achievement>>([]);
-const loading = ref<boolean>();
+const userData = ref({ username: myProfileDs.currentRecord?.username ?? '' });
 const deleteConfirm = ref<InstanceType<typeof DeleteConfirm> | null>(null);
-const groupStats = ref<Array<UserStats>>([]);
 const searchQuery = ref<string>('');
-const allGroupStats = ref([]);
-const hasChanges = ref(false);
 
-onMounted(() => {
-    getAllData();
+// Achievements, notification preferences and stats: one request each, in parallel.
+watch(() => userStore.user?.id, (userId) => {
+  if (!userId) return;
+  ensureScope(DO.myAchievements, scopeFor.myAchievements(userId));
+  ensureScope(DO.myNotificationPreferences, scopeFor.myNotificationPreferences(userId));
+  ensureScope(DO.myStats, scopeFor.myStats(userId));
+}, { immediate: true });
+
+const loaded = (id: typeof DO[keyof typeof DO], key?: string) => !!key && isScopeLoaded(id, key);
+const loading = computed(() => {
+  const userId = userStore.user?.id;
+  if (!userId) return true;
+  return !loaded(DO.myAchievements, scopeFor.myAchievements(userId).key)
+    || !loaded(DO.myNotificationPreferences, scopeFor.myNotificationPreferences(userId).key)
+    || !loaded(DO.myStats, scopeFor.myStats(userId).key);
 });
 
-async function getAllData() {
-  try {
-    loading.value = true;
-
-    const { data: achievementData, error: achievementError } = await userService.getUserAchievements();
-    if (achievementError) throw new Error('Failed to load achievments');
-    achievements.value = achievementData;
-
-    const { data, error } = await notificationsService.getUserGeneralPreferences(userStore.user?.id);
-    if (error) throw new Error('Failed to load preferences');
-
-    preferences.value = data || [];
-
-    const { data: statsData, error: statsError } = await groupsService.getGroupStats(null, userStore.user?.id);
-    if (statsError) throw new Error('Failed to load user stats');
-    
-    groupStats.value = statsData || [];
-    allGroupStats.value = statsData || [];
-  } catch (err) {
-    console.error(err);
-  } finally {
-    loading.value = false;
-  }
-}
-
-watch(() => userData.value.username, (newUsername) => {
-    hasChanges.value = newUsername !== userStore.userProfile.username;
+const achievements = computed(() => loading.value ? [] : myAchievementsDs.data);
+/** General preferences only (the per-group ones are on each group's notifications page). */
+const preferences = computed(() => loading.value ? [] : myPreferencesDs.data.filter(x => x.group_id === null));
+const allGroupStats = computed<UserStats[]>(() => loading.value ? [] : myStatsDs.data);
+const groupStats = computed(() => {
+  const query = searchQuery.value.trim().toLowerCase();
+  return query
+    ? allGroupStats.value.filter(group => group.group_name.toLowerCase().includes(query))
+    : allGroupStats.value;
 });
+
+// Keep the username field in sync with the profile (e.g. once it has loaded).
+watch(() => myProfileDs.currentRecord?.username, (username) => {
+  if (username !== undefined && !hasChanges.value) userData.value.username = username;
+});
+
+const hasChanges = computed(() => userData.value.username !== (myProfileDs.currentRecord?.username ?? ''));
 
 const cancelChanges = () => {
-    hasChanges.value = false;   
-    userData.value.username = userStore.userProfile.username;
+  userData.value.username = myProfileDs.currentRecord?.username ?? '';
 }
 
 const saveChanges = async () => {
-    if (userData.value.username == '') {
-        errorMessage.value = 'You need to enter a username.';
-        return;
-    } else {
-        try {
-        const { data: profileData, error: profileError } = await userStore.updateProfile({username: userData.value.username});
+  if (userData.value.username == '') {
+    errorMessage.value = 'You need to enter a username.';
+    return;
+  }
 
-        if (profileError) {
-            errorMessage.value = profileError;
-        } else {
-            toast("Profile updated successfully!", {
-                "type": "success",
-                "position": "top-center"
-            });
-            errorMessage.value = '';
-            hasChanges.value = false;
-        }
-        } catch (err) {
-            console.error(err);
-            errorMessage.value = err;
-        }
-    }
+  const { error } = await updateProfile({ username: userData.value.username });
+  if (error) {
+    errorMessage.value = error.message ?? `${error}`;
+    return;
+  }
+
+  toast("Profile updated successfully!", {
+    "type": "success",
+    "position": "top-center"
+  });
+  errorMessage.value = '';
 }
 
 const handleLogout = async () => {
-    const { error } = await userStore.signOut()
-    if (!error) {
-        router.push('/login')
-    }
+  const { error } = await userStore.signOut()
+  if (!error) {
+    router.push('/login')
+  }
 }
 
 const handleDeleteAccount = async () => {
-    const confirmed = await deleteConfirm.value?.show();
-    if (confirmed) {
-        const { error } = await userStore.deleteAccount();
-        if (!error) {
-            router.push('/login');
-        }
-    } else {
-        console.log("Deletion cancelled!");
+  const confirmed = await deleteConfirm.value?.show();
+  if (confirmed) {
+    const { error } = await userStore.deleteAccount();
+    if (!error) {
+      router.push('/login');
     }
+  }
 };
 
 const openDisplayPictureDialog = () => {
-    displayPictureDialog.value.show();
-}
-
-function handleSearchQuery() {
-    const query = searchQuery.value.trim().toLowerCase();
-
-    if (query) {
-        groupStats.value = allGroupStats.value.filter(group =>
-            group.group_name.toLowerCase().includes(query)
-        );
-    } else {
-        groupStats.value = allGroupStats.value;
-    }
+  displayPictureDialog.value.show();
 }
 </script>

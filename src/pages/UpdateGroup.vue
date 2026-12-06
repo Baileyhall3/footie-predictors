@@ -144,53 +144,74 @@
     <DeleteConfirm ref="deleteConfirm" title="Delete Group" message="Are you sure you want to delete this group?" />
   </template>
 
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const groupDs = getDataObjectById<any>(DO.group)!;
+</script>
+
 <script setup lang="ts">
-import { ref, onMounted, watch, nextTick } from "vue";
+import { ref, computed, watch, nextTick } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { groupsStore } from "../store/groupsStore";
-import { userStore } from "../store/userStore";
 import LoadingScreen from "../components/LoadingScreen.vue";
-import { groupsService } from '../api/groupsService';
-import { supabase } from '../api/supabase';
 import DeleteConfirm from "../components/DeleteConfirm.vue";
 import SelectInput from "../components/UI/SelectInput.vue";
 import NoAccess from "../components/NoAccess.vue";
 import FileUpload from "../components/UI/FileUpload.vue";
 import { useLayout } from "../shared";
 import GroupMobileHeader from "../components/nav/GroupMobileHeader.vue";
+import { ensureGroup, isScopeLoaded, scopeFor } from "../api/dataObjectStore";
+import { deleteGroup as deleteGroupAction, deleteGroupIcon, uploadGroupIcon } from "../api/actions";
 
 const route = useRoute();
 const router = useRouter();
-const { isMobileNav, isMobile } = useLayout();
+const { isMobileNav } = useLayout();
 const deleteConfirm = ref<InstanceType<typeof DeleteConfirm> | null>(null);
 
-// State
-const loading = ref(true);
-const error = ref(null);
-const groupId = ref();
-const group = ref<{ 
-  id: string;
-  name?: string; 
+/*
+ * The form edits a plain copy of the group (so unsaved edits never show up on the group
+ * page), saved with groupDs.update(), which also refreshes the shared group record.
+ */
+const group = ref<{
+  id?: string;
+  name?: string;
   correct_result_points?: number;
   exact_score_points?: number;
   incorrect_points?: number;
   is_public?: boolean;
-  pin_hash?: number | String;
+  pin_hash?: number | string | null;
   max_members?: number;
+  member_count?: number;
   description?: string;
   icon_url?: string | null;
+  iAmOwner?: boolean;
 }>({});
 
 const pin = ref(["", "", "", ""]);
 const pinInputs = ref([]);
-const members = ref([]);
-const showDeleteConfirmation = ref(false);
 const errorMessage = ref('');
 const isSubmitting = ref(false);
-const numberOfMembers = ref();
+const deleting = ref(false);
 const selectedFile = ref(null);
 const hadIcon = ref<boolean>();
 const hasPin = ref<boolean>(false);
+
+const groupId = computed(() => String(route.params.id || route.query.id || ''));
+
+watch(groupId, (id) => { if (id) ensureGroup(id); }, { immediate: true });
+
+const groupLoaded = computed(() => isScopeLoaded(DO.group, scopeFor.group(groupId.value).key));
+const loading = computed(() => !groupLoaded.value || deleting.value);
+
+// Fill the form once the group is loaded (again when navigating to another group).
+watch(() => groupLoaded.value ? groupDs.currentRecord : undefined, (record) => {
+  if (!record) return;
+  group.value = { ...record };
+  hasPin.value = record.has_pin;
+  hadIcon.value = !!record.icon_url;
+  pin.value = ["", "", "", ""];
+}, { immediate: true });
 
 function handleFileRemoved() {
   group.value.icon_url = null;
@@ -217,7 +238,7 @@ const handleBackspace = (index, event) => {
 
 // Update `pin_hash` when PIN changes
 const updateGroupPin = () => {
-  const pinValue = pin.value.join(""); 
+  const pinValue = pin.value.join("");
   group.value.pin_hash = pinValue.length === 4 ? parseInt(pinValue, 10) : null;
 };
 
@@ -229,39 +250,9 @@ watch(() => group.value.is_public, (newVal) => {
   }
 });
 
-// Fetch all data for the group
-const fetchAllData = async () => {
-  try {
-    loading.value = true;
-    error.value = null;
-    
-    // Get group ID from route
-    groupId.value = route.params.id || route.query.id;
-    
-    if (!groupId.value) {
-      throw new Error('Group ID is missing');
-    }
-    
-    // Fetch group details
-    const { data: groupData, error: groupError } = await groupsService.getGroupByIdUsingView(groupId.value);
-    if (groupError) throw new Error('Failed to load group details');
-    
-    group.value = groupData;
-    hasPin.value = groupData.has_pin;
-    hadIcon.value = group.value.icon_url ? true : false;
-    pin.value = ["", "", "", ""]; 
-  } catch (err) {
-    console.error('Error fetching group data:', err);
-    error.value = err.message || 'An error occurred while loading group data';
-  } finally {
-    loading.value = false;
-  }
-};
-
-// Function to handle group creation with Supabase
 const updateGroup = async () => {
   errorMessage.value = '';
-  
+
   if (group.value.name == '') {
     errorMessage.value = 'Please enter a name for your group.';
     return;
@@ -286,14 +277,13 @@ const updateGroup = async () => {
   isSubmitting.value = true;
 
   try {
-
     if ((hadIcon.value && selectedFile.value) || (hadIcon.value && !group.value.icon_url)) {
-      const { success, error } = await groupsService.deleteGroupIcon(group.value.id);
+      const { error } = await deleteGroupIcon(group.value.id);
       if (error) throw new Error('Error deleting current group icon.');
     }
 
     if (selectedFile.value) {
-      const { url, error } = await groupsService.uploadGroupIcon(selectedFile.value, group.value.id)
+      const { data: url, error } = await uploadGroupIcon(selectedFile.value, group.value.id);
       if (error) {
         console.error('Failed to upload icon:', error)
       } else {
@@ -310,17 +300,17 @@ const updateGroup = async () => {
       is_public: group.value.is_public,
       max_members: group.value.max_members,
       icon_url: group.value.icon_url,
-      pin_hash: group.value.pin_hash,
+    }
+    // Only send a PIN when one was entered (or cleared for a public group); an untouched
+    // PIN field must not overwrite the current PIN.
+    if (group.value.pin_hash !== undefined && group.value.pin_hash !== '') {
+      payload.pin_hash = group.value.pin_hash;
     }
 
-    // Update the group in Supabase
-    const { data: updatedGroup, error } = await groupsService.updateGroup(group.value.id, payload);
+    const ok = await groupDs.update(group.value.id, payload);
+    if (!ok) throw new Error('Failed to update group.');
 
-    if (error) {
-      throw error;
-    }
-
-    router.push(`/group/${updatedGroup.id}`);
+    router.push(`/group/${group.value.id}`);
   } catch (error: any) {
     errorMessage.value = error.message || 'Failed to update group.';
   } finally {
@@ -330,38 +320,20 @@ const updateGroup = async () => {
 
 const deleteGroup = async () => {
   const confirmed = await deleteConfirm.value?.show();
-  if (confirmed) {
-    try {
-      loading.value = true;
-      const { success, error: deleteError } = await groupsStore.deleteGroup(groupId.value);
-      
-      if (deleteError) throw new Error('Failed to delete group');
-      
-      // Redirect to groups page
-      router.push('/groups');
-    } catch (err) {
-      error.value = err.message || 'An error occurred while deleting the group';
-    } finally {
-      loading.value = false;
-      showDeleteConfirmation.value = false;
+  if (!confirmed) return;
+
+  deleting.value = true;
+  try {
+    const { error } = await deleteGroupAction(groupId.value);
+    if (error) {
+      errorMessage.value = error.message || 'An error occurred while deleting the group';
+      return;
     }
-    // Call API to delete the group
-  } else {
-    console.log("Deletion cancelled!");
+    router.push('/groups');
+  } finally {
+    deleting.value = false;
   }
 };
-
-// Watch for route changes to reload data
-watch(() => route.params.id, (newId) => {
-  if (newId) {
-    fetchAllData();
-  }
-});
-
-// Fetch data when component is mounted
-onMounted(() => {
-  fetchAllData();
-});
 </script>
 
 <style scoped>

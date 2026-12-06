@@ -40,17 +40,24 @@
     </template>
 </template>
 
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const seasonLeaderboardDs = getDataObjectById<any>(DO.seasonLeaderboard)!;
+const historyLatestDs = getDataObjectById<any>(DO.leaderboardHistoryLatest)!;
+const historyDs = getDataObjectById<any>(DO.leaderboardHistory)!;
+</script>
+
 <script setup lang="ts">
 import RoundedContainer from '../components/UI/RoundedContainer.vue';
 import DateUtils from '../utils/dateUtils';
 import LineChart from '../components/LineChart.vue';
-import { LineData } from '../components/LineChart.vue';
-import { ref, onMounted } from 'vue';
-import { leaderboardService } from '../api/leaderboardService';
+import { computed, watch } from 'vue';
 import LeaderboardCard from '../components/LeaderboardCard.vue';
-import LoadingScreen from '../components/LoadingScreen.vue';
-import { seasonsService } from '../api/seasonsService';
 import LoadingContainer from '../components/LoadingContainer.vue';
+import { ensureScope, isScopeLoaded, scopeFor } from '../api/dataObjectStore';
+import { historyChart, withMovement } from '../utils/leaderboard';
 
 const props = withDefaults(defineProps<{
     groupId: string, 
@@ -64,91 +71,41 @@ const props = withDefaults(defineProps<{
     leaderboardTitle: 'This Season'
 });
 
-const leaderboardLastUpdated = ref();
-const leaderboard = ref([]);
-const leaderboardHistory = ref([]);
-const positionHistory = ref<Array<LineData>>();
-const posXLabels = ref<string[]>([]);
-const loading = ref(false);
+// Scopes resolve to the same keys the group page already loaded for the active
+// season, so on the group page this component costs no extra requests.
+const leaderboardScope = computed(() => scopeFor.seasonData(props.groupId, props.seasonId));
+const historyLatestScope = computed(() => scopeFor.leaderboardHistoryLatest(props.groupId));
+const historyScope = computed(() => props.seasonId ? scopeFor.leaderboardHistory(props.seasonId) : null);
 
-onMounted(() => {
-    getLeaderboard();
+watch([leaderboardScope, historyLatestScope, historyScope, () => props.hideHistoryChart], () => {
+    ensureScope(DO.seasonLeaderboard, leaderboardScope.value);
+    ensureScope(DO.leaderboardHistoryLatest, historyLatestScope.value);
+    // The history chart is only loaded where it is shown.
+    if (!props.hideHistoryChart && historyScope.value) {
+        ensureScope(DO.leaderboardHistory, historyScope.value);
+    }
+}, { immediate: true });
+
+const loading = computed(() =>
+    !isScopeLoaded(DO.seasonLeaderboard, leaderboardScope.value.key)
+    || !isScopeLoaded(DO.leaderboardHistoryLatest, historyLatestScope.value.key)
+);
+
+const leaderboard = computed(() => loading.value
+    ? []
+    : withMovement(seasonLeaderboardDs.data, historyLatestDs.data)
+);
+
+const leaderboardLastUpdated = computed(() => {
+    const lastUpdated = leaderboard.value[0]?.leaderboard_last_updated;
+    return lastUpdated ? new Date(lastUpdated) : null;
 });
 
-async function getLeaderboard() {
-    try {
-        loading.value = true;
+const leaderboardHistory = computed(() =>
+    historyScope.value && isScopeLoaded(DO.leaderboardHistory, historyScope.value.key) ? historyDs.data : []
+);
 
-        const { data: leaderboardData, error: leaderboardError } = props.seasonId
-            ? await seasonsService.getSeasonLeaderboard(props.seasonId)
-            : await leaderboardService.getGroupLeaderboard(props.groupId);
-            
-        if (leaderboardError) throw new Error('Failed to load leaderboard');
-        leaderboard.value = leaderboardData || [];
-    
-        if (leaderboard.value.length > 0) {
-            leaderboardLastUpdated.value = leaderboard.value[0].leaderboard_last_updated ? new Date(leaderboard.value[0].leaderboard_last_updated) : null;
-        }
-
-        if (props.hideHistoryChart) return;
-
-        // Fetch group leaderboard history
-        const { data: historyData, error: scoresError } = props.seasonId
-            ? await seasonsService.getSeasonLeaderboardHistory(props.seasonId)
-            : await leaderboardService.getGroupLeaderboardHistory(props.groupId);
-
-        if (scoresError) throw new Error('Failed to load leaderboard history');
-        leaderboardHistory.value = (historyData || []);
-
-        if (historyData.length > 0) {
-            mapHistoryCharts(historyData);
-        }
-    } catch(err) {
-        console.error(err);
-    } finally {
-        loading.value = false;
-    }
-}
-
-function mapHistoryCharts(historyData: any[]) {
-    const usersMap: Record<string, {
-        username: string;
-        borderColor: string;
-        gameweekPositions: Record<number, number>; // gameweek: position
-        totalPointsPerGameweek: Record<number, number>
-    }> = {};
-
-    const gameweekSet = new Set<number>();
-
-    historyData.forEach(entry => {
-        const { user_id, username, gameweek, position, bg_colour, total_points } = entry;
-
-        gameweekSet.add(gameweek);
-
-        if (!usersMap[user_id]) {
-            usersMap[user_id] = {
-                username,
-                borderColor: bg_colour,
-                gameweekPositions: {},
-                totalPointsPerGameweek: {}
-            };
-        }
-
-        usersMap[user_id].gameweekPositions[gameweek] = position;
-        usersMap[user_id].totalPointsPerGameweek[gameweek] = total_points;
-
-    });
-
-    const sortedGameweeks = Array.from(gameweekSet).sort((a, b) => a - b);
-
-    // Format data for chart
-    positionHistory.value = Object.values(usersMap).map(user => ({
-        title: user.username,
-        borderColor: user.borderColor,
-        data: sortedGameweeks.map(gw => user.gameweekPositions[gw] ?? null),
-        totalPointsPerGameweek: sortedGameweeks.map(gw => user.totalPointsPerGameweek[gw] ?? null)
-    }));
-
-    posXLabels.value = sortedGameweeks.map(gw => `GW ${gw}`);
-}
+const chart = computed(() => historyChart(leaderboardHistory.value));
+const positionHistory = computed(() => chart.value.positionHistory);
+const posXLabels = computed(() => chart.value.posXLabels);
 </script>

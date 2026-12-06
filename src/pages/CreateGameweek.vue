@@ -41,7 +41,7 @@
         <!-- Added Matches List -->
         <div class="mt-4 mb-4" v-if="selectedMatches.length > 0">
           <p class="text-lg font-semibold">Matches</p>
-          <ScoreCard 
+          <MatchesCard 
               :matches="selectedMatches"
               canRemove
               oneMatchPerRow
@@ -57,72 +57,59 @@
   </div>
 </template>
   
+<script>
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const groupDs = getDataObjectById(DO.group);
+const seasonGameweeksDs = getDataObjectById(DO.seasonGameweeks);
+</script>
+
 <script setup>
-import { ref, onMounted, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { gameweeksService } from '../api/gameweeksService'
-import LoadingScreen from "../components/LoadingScreen.vue"; 
-import ScoreCard from '../components/ScoreCard.vue';
+import LoadingScreen from "../components/LoadingScreen.vue";
+import MatchesCard from '../components/MatchesCard.vue';
 import AddMatches from '../components/AddMatches.vue';
 import NoAccess from '../components/NoAccess.vue';
-import { userIsAdmin } from '../utils/checkPermissions';
-import { groupsStore } from '../store/groupsStore';
-import { seasonsService } from '../api/seasonsService';
-import { supabase } from '../api/supabase';
 import GroupMobileHeader from '../components/nav/GroupMobileHeader.vue';
 import { useLayout } from '../shared';
-  
+import { ensureActiveSeason, ensureGroup, isScopeLoaded, scopeFor } from '../api/dataObjectStore';
+import { createGameweek as createGameweekAction } from '../api/actions';
+
 const route = useRoute();
 const router = useRouter();
 const { isMobileNav } = useLayout();
 
-const groupId = route.params.id;
-const weekNumber = ref(1);
+const groupId = computed(() => String(route.params.id || ''));
 const deadline = ref('');
 const selectedMatches = ref([]);
 const setActive = ref(true);
-const loading = ref(false);
+const submitting = ref(false);
 const errorMessage = ref();
-const isAdmin = ref(false);
-const groupExists = ref(true);
 
-const minDateTime = computed(() => {
-  // const d = new Date();
-  // d.setDate(d.getDate() - 7);
-  // return d;
+// Group (admin rights) and the active season's gameweeks (next week number); usually
+// already loaded by the group page this is opened from.
+watch(groupId, (id) => {
+  if (!id) return;
+  ensureGroup(id);
+  ensureActiveSeason(id);
+}, { immediate: true });
 
-  return new Date();
-});
+const dataLoaded = computed(() =>
+  isScopeLoaded(DO.group, scopeFor.group(groupId.value).key)
+  && isScopeLoaded(DO.groupMembers, scopeFor.groupMembers(groupId.value).key)
+  && isScopeLoaded(DO.seasonGameweeks, scopeFor.seasonData(groupId.value, null).key)
+);
+const loading = computed(() => !dataLoaded.value || submitting.value);
+const isAdmin = computed(() => dataLoaded.value && !!groupDs.currentRecord?.iAmAdmin);
+const weekNumber = computed(() => (dataLoaded.value ? seasonGameweeksDs.data.length : 0) + 1);
 
-onMounted(async () => {
-  loading.value = true;
+const minDateTime = computed(() => new Date());
 
-  const { data: groupData, error: groupError } = await groupsStore.fetchGroupById(groupId);
-  console.log(groupError)
-  if (groupError && groupError.code === "PGRST116") {
-    groupExists.value = false;
-    loading.value = false;
-    return;
-  }
-  if (groupError) throw new Error('Failed to load group details');
-
-  const { data: gameweeks, error } = await seasonsService.getSeasonGameweeks(groupData.active_season_id);
-
-  // const { data: gameweeks } = await gameweeksService.getGameweeks(groupId);
-  weekNumber.value = (gameweeks?.length || 0) + 1;
-
-  const { data: membersData, error: membersError } = await groupsStore.fetchGroupMembers(groupId);
-  if (membersError) throw new Error('Failed to load group members');
-
-  isAdmin.value = userIsAdmin(membersData);
-
-  loading.value = false;
-});
-
-const handleMatchRemoved = async(matchId) => {
+const handleMatchRemoved = (matchId) => {
   const matchIndex = selectedMatches.value.findIndex(m => m.id === matchId);
-
-  if (matchIndex !== -1) {  // Ensure the item exists
+  if (matchIndex !== -1) {
     selectedMatches.value.splice(matchIndex, 1);
   }
 }
@@ -131,10 +118,6 @@ const handleErrorMessage = (errorMsg) => {
   errorMessage.value = errorMsg;
 }
 
-const removeMatch = (index) => {
-  selectedMatches.value.splice(index, 1);
-};
-  
 const createGameweek = async () => {
   if (!deadline.value) {
     errorMessage.value = 'Please enter a deadline for the gameweek.';
@@ -146,45 +129,23 @@ const createGameweek = async () => {
   }
 
   const hasInvalidMatchTime = selectedMatches.value.some(match => new Date(match.match_time) < new Date(deadline.value));
-
   if (hasInvalidMatchTime) {
-      errorMessage.value = 'One or more matches have a match time before the gameweek deadline.';
-      return;
-  } 
-
-  loading.value = true;
-
-  try {
-    const { data, error } = await supabase.rpc(
-      'create_gameweek_with_matches_and_notifications',
-      {
-        p_group_id: groupId,
-        p_week_number: weekNumber.value,
-        p_deadline: deadline.value,
-        p_is_active: setActive.value,
-        p_matches: selectedMatches.value
-      }
-    );
-
-    if (error) {
-      throw error;
-    }
-
-    router.push(`/group/${groupId}`);
-
-  } catch(err) {
-    console.error(err);
-    errorMessage.value = 'An error occurred while creating the gameweek. Please try again.';
-    loading.value = false;
+    errorMessage.value = 'One or more matches have a match time before the gameweek deadline.';
     return;
+  }
+
+  submitting.value = true;
+  try {
+    const { error } = await createGameweekAction(groupId.value, weekNumber.value, deadline.value, setActive.value, selectedMatches.value);
+    if (error) {
+      errorMessage.value = 'An error occurred while creating the gameweek. Please try again.';
+      return;
+    }
+    router.push(`/group/${groupId.value}`);
   } finally {
-    loading.value = false;
+    submitting.value = false;
   }
 };
-
-function handleInput(event) {
-    console.log('hellooo', event)
-}
 </script>
 
 <style>

@@ -85,10 +85,10 @@ export interface Prediction {
 
 export interface GroupMember {
     id: string;
+    user_id: string;
     is_admin: boolean;
     is_fake: boolean;
     joined_at: Date | string;
-    membership_id: string;
     username: string;
     bg_colour?: string;
     profile_picture_url?: string;
@@ -210,4 +210,9 @@ export interface Achievement {
     awarded_at: Date;
     icon: string;
     unlock_percentage: number;
+}
+export interface Competition {
+    id: string,
+    name: string,
+    emblem: string | null
 }

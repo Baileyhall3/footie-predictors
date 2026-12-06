@@ -43,7 +43,6 @@ import Header from "./components/Header.vue";
 import LoadingScreen from "./components/LoadingScreen.vue";
 import mobileNavControls from './shared';
 import { userStore } from './store/userStore';
-import { groupsStore } from "./store/groupsStore";
 import { Analytics } from '@vercel/analytics/vue';
 import { useWindowSize } from "@vueuse/core";
 import BottomNav from "./components/nav/BottomNav.vue";
@@ -96,8 +95,9 @@ onMounted(async () => {
     // Start checking auth state
     checkAuth();
 
-    await groupsStore.fetchUserGroups();
-    
+    // The user's groups (userGroups data object) are loaded by initDataObjects() as soon
+    // as a user is signed in; the app no longer waits for them before showing content.
+
     // Make content visible with a slight delay for smoother transitions
     setTimeout(() => {
       isVisible.value = true;

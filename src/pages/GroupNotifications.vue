@@ -62,191 +62,96 @@
     </div>
 </template>
 
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const groupDs = getDataObjectById<any>(DO.group)!;
+const myNotificationsDs = getDataObjectById<any>(DO.myNotifications)!;
+const myPreferencesDs = getDataObjectById<any>(DO.myNotificationPreferences)!;
+</script>
+
 <script setup lang="ts">
 import { Tab, Tabs, RoundedContainer } from '../components/UI';
 import PageHeader from '../components/PageHeader.vue';
-import { ref, onMounted, computed } from 'vue';
-import { Group, Notification, NotificationPreference } from '../types';
-import { useRoute, useRouter } from "vue-router";
+import { computed, watch } from 'vue';
+import type { Notification } from '../types';
+import { useRoute } from "vue-router";
 import LoadingScreen from '../components/LoadingScreen.vue';
-import { groupsService } from '../api/groupsService';
-import { notificationsService } from '../api/notificationsService';
 import { userStore } from '../store/userStore';
 import LoadingContainer from '../components/LoadingContainer.vue';
 import { toast } from "vue3-toastify";
 import "vue3-toastify/dist/index.css";
-import DateUtils from '../utils/dateUtils';
 import NotificationPreferences from '../components/NotificationPreferences.vue';
 import NotificationCard from '../components/NotificationCard.vue';
 import { CheckCheck, Trash2 } from 'lucide-vue-next';
 import GroupNotificationsActionItems from '../components/UI/actionItems/GroupNotifications.vue';
 import GroupMobileHeader from '../components/nav/GroupMobileHeader.vue';
 import { useLayout } from '../shared';
-
-const group = ref<Group>();
-const loading = ref<boolean>();
-const groupId = ref<string>();
-const notifications = ref<Array<Notification>>([]);
-const notifsLoading = ref<boolean>();
-const preferences = ref<Array<NotificationPreference>>([]);
+import { ensureGroup, ensureScope, isScopeLoaded, scopeFor } from '../api/dataObjectStore';
 
 const { isMobile, isMobileNav } = useLayout();
-
 const route = useRoute();
-const router = useRouter();
 
-const unreadNotifications = computed((): Notification[] => {
-    return notifications.value.filter((x: Notification) => !x.read);
-});
+const groupId = computed(() => String(route.params.id || route.query.id || ''));
 
-const readNotifications = computed((): Notification[] => {
-    return notifications.value.filter((x: Notification) => x.read);
-});
+// The user's notifications are loaded at sign-in (and kept current by realtime);
+// this page shows the ones for this group.
+watch(groupId, (id) => { if (id) ensureGroup(id); }, { immediate: true });
+watch(() => userStore.user?.id, (userId) => {
+    if (!userId) return;
+    ensureScope(DO.myNotifications, scopeFor.myNotifications(userId));
+    ensureScope(DO.myNotificationPreferences, scopeFor.myNotificationPreferences(userId));
+}, { immediate: true });
 
-const formatType = (type: string): string => {
-  return type
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, char => char.toUpperCase())
-}
+const groupLoaded = computed(() => isScopeLoaded(DO.group, scopeFor.group(groupId.value).key));
+const group = computed(() => groupLoaded.value ? groupDs.currentRecord : undefined);
+const loading = computed(() => !groupLoaded.value);
 
-const priorityBadgeClass = (priority: string) => {
-    switch (priority) {
-        case 'info':
-            return 'bg-blue-500'
-        case 'success':
-            return 'bg-green-500'
-        case 'warning':
-            return 'bg-yellow-500'
-        case 'urgent':
-            return 'bg-red-500'
-        default:
-            return 'bg-gray-400'
-    }
-}
+const notifsLoading = computed(() => !userStore.user
+    || !isScopeLoaded(DO.myNotifications, scopeFor.myNotifications(userStore.user.id).key));
+const preferencesLoaded = computed(() => !!userStore.user
+    && isScopeLoaded(DO.myNotificationPreferences, scopeFor.myNotificationPreferences(userStore.user.id).key));
 
-onMounted(() => {
-    fetchAllData();
-});
+const notifications = computed<Notification[]>(() => notifsLoading.value
+    ? []
+    : myNotificationsDs.data.filter(x => x.group_id === groupId.value)
+);
+const preferences = computed(() => preferencesLoaded.value
+    ? myPreferencesDs.data.filter(x => x.group_id === groupId.value)
+    : []
+);
 
-async function fetchAllData() {
-    try {
-        loading.value = true;
-        
-        groupId.value = route.params.id || route.query.id;
-    
-        if (!groupId.value) {
-            throw new Error('Group ID is missing');
-        }
+const unreadNotifications = computed(() => notifications.value.filter(x => !x.read));
+const readNotifications = computed(() => notifications.value.filter(x => x.read));
 
-        // Fetch group details
-        const { data: groupData, error: groupError } = await groupsService.getGroupByIdUsingView(groupId.value);
-
-        if (groupError) throw new Error('Failed to load group details');
-        group.value = groupData;
-
-        await getNotifications();
-        await getPreferences();
-
-    } catch(err) {
-        console.error(err);
-    } finally {
-        loading.value = false;
-    }
-}
-
-async function getNotifications() {
-    try {
-        notifsLoading.value = true;
-
-        const { data, error } = await notificationsService.getUserGroupNotifcations(userStore.user?.id, groupId.value);
-        if (error) throw new Error('Failed to load group notifications');
-
-        notifications.value = data || []
-        // unreadNotifications.value = data.length > 0 ? data.filter((x: Notification) => !x.read) : []
-        // readNotifications.value = data.length > 0 ? data.filter((x: Notification) => x.read) : []
-
-    } catch(err) {
-        console.error(err);
-    } finally {
-        notifsLoading.value = false;
-    }
-}
-
-async function getPreferences() {
-    try {
-        const { data, error } = await notificationsService.getUserGroupPreferences(userStore.user?.id, groupId.value);
-        if (error) throw new Error('Failed to load preferences');
-
-        preferences.value = data || []
-
-    } catch(err) {
-        console.error(err);
-    }
-}
-
-async function toggleNotificationRead(notif: Notification) {
-    try {
-        const { data, error } = await notificationsService.updateNotificationReadStatus(notif.id, !notif.read);
-        if (error) throw new Error('Failed to update read status for notification');
-
-        refreshNotification(notif.id);
-    } catch(err) {
-        console.error(err);
-    }
-}
-
-async function deleteNotification(notif: Notification) {
-    getNotifications();
-
-}
+/** Deleting a notification already removes it from the data object. */
+function getNotifications() {}
 
 async function markAllAsRead() {
-    try {
-        const unread = unreadNotifications.value;
-        if (unread.length == 0) { return; }
-        
-        for (const notif of unread) {
-            const { data, error } = await notificationsService.updateNotificationReadStatus(notif.id, !notif.read);
-            if (error) throw new Error('Failed to update read status for notification');
-    
-            refreshNotification(notif.id);
-        }
+    const unread = unreadNotifications.value;
+    if (unread.length == 0) return;
 
+    for (const notif of unread) notif.read = true;
+    if (await myNotificationsDs.saveChanges()) {
         toast("Notifications updated!", {
             "type": "success",
             "position": "top-center"
         });
-    } catch(err) {
-        console.error(err);
+    } else {
+        myNotificationsDs.cancelChanges();
     }
 }
 
 async function deleteAllRead() {
-    try {
-        const read = readNotifications.value;
-        if (read.length == 0) { return; }
-        
-        for (const notif of read) {
-            const { success, error } = await notificationsService.deleteNotification(notif.id);
-            if (error) throw new Error('Failed to delete notification');
-            
-            const targetIndex = notifications.value.findIndex(n => n.id === notif.id);
-            notifications.value.splice(targetIndex, 1);
-        }
+    const read = readNotifications.value;
+    if (read.length == 0) return;
 
+    if (await myNotificationsDs.bulkDelete(read.map(n => n.id))) {
         toast("All read notifications deleted.", {
             "type": "success",
             "position": "top-center"
         });
-    } catch(err) {
-        console.error(err);
-    }
-}
-
-function refreshNotification(id: string) {
-    const target = notifications.value.find(n => n.id === id);
-    if (target) {
-        target.read = !target.read;
     }
 }
 </script>

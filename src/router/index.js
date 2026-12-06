@@ -1,37 +1,36 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import Home from '../pages/Home.vue';
+const Home = () => import('../pages/Home.vue');
 
-import CreateGroup from '../pages/CreateGroup.vue';
-import Groups from '../pages/Groups.vue';
-import Group from '../pages/Group.vue';
-import UpdateGroup from '../pages/UpdateGroup.vue';
-import CreateGameweek from '../pages/CreateGameweek.vue';
-import Gameweek from '../pages/Gameweek.vue';
-import GameweekPredictions from '../pages/GameweekPredictions.vue';
-import AddGameweekMatches from '../pages/AddGameweekMatches.vue';
-import AppInfo from '../pages/AppInfo.vue';
-import GroupStats from '../pages/GroupStats.vue';
-import GroupNotifications from '../pages/GroupNotifications.vue';
-import GroupAdminView from '../pages/GroupAdminView.vue';
+const CreateGroup = () => import('../pages/CreateGroup.vue');
+const Groups = () => import('../pages/Groups.vue');
+const Group = () => import('../pages/Group.vue');
+const UpdateGroup = () => import('../pages/UpdateGroup.vue');
+const CreateGameweek = () => import('../pages/CreateGameweek.vue');
+const Gameweek = () => import('../pages/Gameweek.vue');
+const GameweekPredictions = () => import('../pages/GameweekPredictions.vue');
+const AddGameweekMatches = () => import('../pages/AddGameweekMatches.vue');
+const AppInfo = () => import('../pages/AppInfo.vue');
+const GroupNotifications = () => import('../pages/GroupNotifications.vue');
+const GroupAdminView = () => import('../pages/GroupAdminView.vue');
 
-import Predictions from '../pages/Predictions.vue';
-import Login from '../pages/Login.vue';
-import Register from '../pages/Register.vue';
-import ResetPassword from '../pages/ResetPassword.vue';
-import MyUserProfile from '../pages/MyUserProfile.vue';
-import AuthTest from '../pages/AuthTest.vue';
-import Leaderboards from '../pages/Leaderboards.vue';
-import GroupLeaderboards from '../pages/GroupLeaderboards.vue';
-import MatchPredictions from '../pages/MatchPredictions.vue';
-import UserGameweekPredictions from '../pages/UserGameweekPredictions.vue';
-import GroupUserProfile from '../pages/GroupUserProfile.vue';
-import UserNotifications from '../pages/UserNotifications.vue';
+const Predictions = () => import('../pages/Predictions.vue');
+const Login = () => import('../pages/Login.vue');
+const Register = () => import('../pages/Register.vue');
+const ResetPassword = () => import('../pages/ResetPassword.vue');
+const MyUserProfile = () => import('../pages/MyUserProfile.vue');
+const AuthTest = () => import('../pages/AuthTest.vue');
+const Leaderboards = () => import('../pages/Leaderboards.vue');
+const GroupLeaderboards = () => import('../pages/GroupLeaderboards.vue');
+const MatchPredictions = () => import('../pages/MatchPredictions.vue');
+const UserGameweekPredictions = () => import('../pages/UserGameweekPredictions.vue');
+const GroupUserProfile = () => import('../pages/GroupUserProfile.vue');
+const UserNotifications = () => import('../pages/UserNotifications.vue');
 
-import Season from '../pages/Season.vue';
+const Season = () => import('../pages/Season.vue');
 
-import PrivacyPolicy from '../pages/PrivacyPolicy.vue';
+const PrivacyPolicy = () => import('../pages/PrivacyPolicy.vue');
 
-import NotFound from '../views/NotFound.vue';
+const NotFound = () => import('../views/NotFound.vue');
 
 import { userStore } from '../store/userStore';
 
@@ -121,16 +120,6 @@ const router = createRouter({
         isGroupContext: true
       }
     },
-    // {
-    //   path: '/group/:id/stats',
-    //   name: 'GroupStats',
-    //   component: GroupStats,
-    //   meta: {
-    //     title: 'Group Stats',
-    //     requiresAuth: true,
-    //     isGroupContext: true
-    //   }
-    // },
     {
       path: '/group/:id/update-group',
       name: 'UpdateGroup',

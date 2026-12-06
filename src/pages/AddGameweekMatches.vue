@@ -32,7 +32,7 @@
         
             <div class="mt-4 mb-4" v-if="matches.length > 0">
                 <p class="text-lg font-semibold">Matches</p>
-                <ScoreCard 
+                <MatchesCard 
                     :matches="matches"
                     canRemove
                     oneMatchPerRow
@@ -54,144 +54,125 @@
     </div>
 </template>
 
+<script lang="ts">
+import { getDataObjectById } from 'supabase-dataobject-core';
+import { DO } from '../api/dataObjectStore';
+
+const gameweekDs = getDataObjectById<any>(DO.gameweek)!;
+const groupDs = getDataObjectById<any>(DO.group)!;
+const myGameweekMatchesDs = getDataObjectById<any>(DO.myGameweekMatches)!;
+</script>
+
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { gameweeksService } from '../api/gameweeksService';
 import LoadingScreen from '../components/LoadingScreen.vue';
 import AddMatches from '../components/AddMatches.vue';
-import ScoreCard from '../components/ScoreCard.vue';
+import MatchesCard from '../components/MatchesCard.vue';
 import GroupMobileHeader from '../components/nav/GroupMobileHeader.vue';
 import { useLayout } from '../shared';
 import NoAccess from '../components/NoAccess.vue';
+import { ensureGroup, ensureScope, findGameweek, isScopeLoaded, scopeFor } from '../api/dataObjectStore';
+import type { Scope } from '../api/dataObjectStore';
+import { addMatches, deleteMatches, updateGameweek } from '../api/actions';
 
 const route = useRoute();
 const router = useRouter();
+const { isMobileNav } = useLayout();
 
-const { isMobileNav, isMobile } = useLayout();
-
-const loading = ref(true);
-const gameweekId = ref(null);
-const gameweek = ref(null);
-const matches = ref([]);
+/*
+ * This page edits a working copy (deadline + match list) and only writes on "Update
+ * Gameweek", so the copies below are plain objects, not the shared data object records.
+ */
+const gameweek = ref<any>(null);
+const matches = ref<any[]>([]);
 const errorMessage = ref('');
 const hasChanges = ref(false);
-const removedMatchesIds = ref([]);
+const removedMatchesIds = ref<string[]>([]);
 const originalDeadline = ref();
-const isAdmin = ref(true);
+const saving = ref(false);
+
+const gameweekId = computed(() => String(route.params.id || route.query.id || ''));
+const matchesScope = ref<Scope>();
+
+watch(gameweekId, (id) => {
+    if (!id) return;
+    matchesScope.value = scopeFor.gameweekMatches(id, findGameweek(id));
+    ensureScope(DO.gameweek, scopeFor.gameweek(id));
+    ensureScope(DO.myGameweekMatches, matchesScope.value);
+}, { immediate: true });
+
+const gameweekLoaded = computed(() => isScopeLoaded(DO.gameweek, scopeFor.gameweek(gameweekId.value).key));
+const matchesLoaded = computed(() => isScopeLoaded(DO.myGameweekMatches, matchesScope.value?.key));
+const gameweekRecord = computed(() => gameweekLoaded.value ? gameweekDs.currentRecord : undefined);
+
+watch(() => gameweekRecord.value?.group_id, groupId => { if (groupId) ensureGroup(groupId); }, { immediate: true });
+const groupLoaded = computed(() => !!gameweekRecord.value && isScopeLoaded(DO.group, scopeFor.group(gameweekRecord.value.group_id).key));
+
+const loading = computed(() => !gameweekLoaded.value || !matchesLoaded.value || !groupLoaded.value || saving.value);
+const isAdmin = computed(() => !!groupLoaded.value && !!groupDs.currentRecord?.iAmAdmin);
+
+/** (Re)initialise the working copy from the loaded data. */
+function resetWorkingCopy() {
+    const record = gameweekRecord.value;
+    if (!record) return;
+    gameweek.value = { ...record };
+    originalDeadline.value = record.deadline;
+    matches.value = myGameweekMatchesDs.data
+        .filter(m => m.gameweek_id === gameweekId.value)
+        .map(m => ({ ...m }));
+    removedMatchesIds.value = [];
+    hasChanges.value = false;
+}
+
+watch([gameweekLoaded, matchesLoaded], ([gw, m]) => { if (gw && m) resetWorkingCopy(); }, { immediate: true });
 
 watch(() => gameweek.value?.deadline, (newVal) => {
-    if (newVal != originalDeadline.value) {
+    if (gameweek.value && newVal != originalDeadline.value) {
         hasChanges.value = true;
     }
 });
 
-const minDateTime = computed(() => {
-    return new Date(gameweek.value.deadline);
-});
-
-onMounted(async () => {
-    await fetchGameweek();
-});
-  
-async function fetchGameweek() {
-    loading.value = true;
-    gameweekId.value = route.params.id || route.query.id;
-
-    const { data, error } = await gameweeksService.getGameweekById(gameweekId.value);
-    if (error) return console.error(error);
-    gameweek.value = data;
-
-    console.log('gameweek ', gameweek.value);
-
-    // const { data: membersData, error: membersError } = await groupsStore.fetchGroupMembers(groupId);
-    // if (membersError) throw new Error('Failed to load group members');
-
-    // isAdmin.value = userIsAdmin(membersData);
-
-    originalDeadline.value = gameweek.value.deadline;
-
-    const { data: matchData } = await gameweeksService.getMatches(gameweekId.value);
-    matches.value = matchData;
-
-    loading.value = false;
-}
+const minDateTime = computed(() => new Date(gameweek.value?.deadline));
 
 async function doUpdates() {
-    loading.value = true;
+    const deadline = new Date(gameweek.value.deadline);
 
-    const deadline = new Date(gameweek.value.deadline);  
-
-    const hasInvalidMatchTime = matches.value.some(match => new Date(match.match_time) < deadline);
-
-    if (hasInvalidMatchTime) {
+    if (matches.value.some(match => new Date(match.match_time) < deadline)) {
         errorMessage.value = 'One or more matches have a match time before the gameweek deadline.';
-        loading.value = false; 
         return;
-    } else {
-        const { data, error } = await gameweeksService.updateGameweek(gameweek.value.id, {
-            deadline: deadline
-        });
-        if (error) {
-            errorMessage.value = `${error}`;
-        }
-    }
-    
-    const newMatches = matches.value.filter(x => x.isNew);
-    if (newMatches.length > 0) {
-        for (const match of newMatches) {
-            try {
-                await gameweeksService.createMatch({
-                    gameweek_id: gameweekId.value,
-                    api_match_id: match.api_match_id,
-                    home_team: match.home_team,
-                    away_team: match.away_team,
-                    match_time: match.match_time,
-                    home_team_api_id: match.home_team_api_id,
-                    away_team_api_id: match.away_team_api_id,
-                    home_team_crest: match.home_team_crest,
-                    away_team_crest: match.away_team_crest,
-                    competition: match.competition,
-                    competition_emblem_url: match.competition_emblem_url
-                });
-            } catch (err) {
-                errorMessage.value = err;
-            }
-        }
     }
 
-    if (removedMatchesIds.value.length > 0) {
-        removedMatchesIds.value.forEach(matchId => {
-            removeMatch(matchId);
-        });
-    }
-    
-    errorMessage.value = '';
-    hasChanges.value = false;
-    loading.value = false;
-
-    // redirect
-    router.push(`/group/${gameweek.value?.group_id}`);
-
-}
-
-const removeMatch = async(matchId: string) => {
+    saving.value = true;
     try {
-        const { data, error } = await gameweeksService.deleteMatch(matchId);
-        
-        if (error) {
-            errorMessage.value = error;
+        const { error: updateError } = await updateGameweek(gameweekRecord.value, { deadline });
+        if (updateError) {
+            errorMessage.value = `${updateError.message ?? updateError}`;
+            return;
         }
-    } catch (err) {
-        console.error(err);
-        errorMessage.value = err;
+
+        const { error: addError } = await addMatches(gameweekId.value, matches.value.filter(x => x.isNew));
+        if (addError) {
+            errorMessage.value = `${addError.message ?? addError}`;
+            return;
+        }
+
+        const { error: deleteError } = await deleteMatches(removedMatchesIds.value);
+        if (deleteError) {
+            errorMessage.value = `${deleteError.message ?? deleteError}`;
+            return;
+        }
+
+        errorMessage.value = '';
+        hasChanges.value = false;
+        router.push(`/group/${gameweekRecord.value.group_id}`);
+    } finally {
+        saving.value = false;
     }
 }
 
-const cancelChanges = async() => {
-    removedMatchesIds.value = [];
-    hasChanges.value = false;
-    fetchGameweek();
+const cancelChanges = () => {
+    resetWorkingCopy();
 }
 
 const handleMatchAdded = (match: any) => {
@@ -205,12 +186,12 @@ const handleApiMatchRemoved = (apiMatchId: string) => {
     }
 }
 
-const handleMatchRemoved = async(matchId: string, skipSplice: boolean = false) => {
+const handleMatchRemoved = (matchId: string, skipSplice: boolean = false) => {
     hasChanges.value = true;
-    const match = matches.value.find(m => m.id === matchId);
     const matchIndex = matches.value.findIndex(m => m.id === matchId);
 
-    if (matchIndex !== -1) { 
+    if (matchIndex !== -1) {
+        const match = matches.value[matchIndex];
         if (!match.isNew) {
             removedMatchesIds.value.push(match.id);
         }

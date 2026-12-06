@@ -32,8 +32,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, HTMLAttributes } from 'vue';
-import { competitionsService } from '../../../api/competitionsService';
-import type { Competition } from '../../../api/competitionsService';
+import type { Competition } from '../../../types';
 import { footballApiClient } from '../../../api/footballApi.client';
 import { XMarkIcon } from '@heroicons/vue/24/solid';
 
@@ -75,7 +74,6 @@ const handleClickOutside = (event: any) => {
 onMounted(async () => {
     document.addEventListener("click", handleClickOutside);
     competitions.value = await footballApiClient.getLeagues();
-    // const { data, error } = await competitionsService.getCompetitions();
     // if (error) {
     //     console.error('Error fetching competitions:', error);
     // } else {

@@ -40,22 +40,26 @@
 </template>
 
 <script setup lang="ts">
-import { notificationsService } from '../api/notificationsService';
+/**
+ * `preferences` are records of a preferences data object (notification_preferences),
+ * so toggling one is a single-field save on the record.
+ */
 import type { NotificationPreference } from '../types';
 import { ref } from 'vue';
 import { BellIcon, BellSlashIcon } from '@heroicons/vue/24/solid';
 import { toast } from "vue3-toastify";
 import "vue3-toastify/dist/index.css";
 
+type PreferenceRecord = NotificationPreference & { save(): Promise<boolean>; revert(): void };
+
 const props = defineProps<{
-    preferences: NotificationPreference[]
+    preferences: PreferenceRecord[]
 }>();
 
 const emit = defineEmits<{
     (e: 'preference-updated', preference: NotificationPreference): void
 }>()
 
-// const preferences = ref<Array<NotificationPreference>>([]);
 const isSavingId = ref<string | null>(null);
 const dingingBells = ref<{ [id: string]: boolean }>({});
 
@@ -66,28 +70,24 @@ const formatType = (type: string): string => {
 }
 
 async function handleToggle(id: string, allowPush: boolean) {
+    const preference = props.preferences.find(n => n.id === id);
+    if (!preference) return;
+
     dingingBells.value[id] = true;
+    isSavingId.value = id;
 
     try {
-        isSavingId.value = id;
-
-        const { data, error } = await notificationsService.updateNotificationPreferencePush(id, allowPush);
-        if (error) throw new Error('Failed to update allow_push for preference');
-
-        // refresh only that notification
-        const target = props.preferences.find(n => n.id === id);
-        if (target) {
-            target.allow_push = !target.allow_push;
+        preference.allow_push = allowPush;
+        if (!(await preference.save())) {
+            preference.revert();
+            return;
         }
 
-        emit("preference-updated", data);
-        
+        emit("preference-updated", preference);
         toast("Preference updated successfully!", {
             "type": "success",
             "position": "top-center"
         });
-    } catch(err) {
-        console.error(err);
     } finally {
         isSavingId.value = null;
         setTimeout(() => {

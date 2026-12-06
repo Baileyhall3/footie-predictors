@@ -151,8 +151,7 @@
 <script setup lang="ts">
 import { ref, watch, nextTick, computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { groupsService } from '../api/groupsService';
-import { supabase } from '../api/supabase';
+import { createGroup as createGroupAction } from '../api/actions';
 import SelectInput from '../components/UI/SelectInput.vue';
 import FileUpload from '../components/UI/FileUpload.vue';
 
@@ -228,17 +227,8 @@ const createGroup = async () => {
   isSubmitting.value = true;
   
   try {
-    // Get the authenticated user
-    const { data: user, error: userError } = await supabase.auth.getUser();
-
-    if (userError || !user?.user) {
-      throw new Error('You must be logged in to create a group.');
-    }
-
-    const adminId = user.user.id;
-
-    // Create the group in Supabase
-    const { data: newGroup, error } = await groupsService.createGroup(groupData.value, adminId, selectedFile.value, seasonData.value);
+    // Create the group (and its first season) in Supabase
+    const { data: newGroup, error } = await createGroupAction(groupData.value, seasonData.value, selectedFile.value);
 
     if (error) {
       throw error;
