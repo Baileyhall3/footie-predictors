@@ -4,17 +4,6 @@
             <slot name="header"></slot>
             <h3 class="text-xl font-semibold" v-if="!$slots.header">{{ props.header }}</h3>
             <LockClosedIcon class="size-5 ms-2" v-if="props.locked && props.showLockedIcon" title="Gameweek is locked" />
-            <button
-                v-if="props.showActualAndPredictedScores && hasMatches && props.locked"
-                @click="showPredictions = !showPredictions"
-                :title="showPredictions ? 'Show match times' : 'Show predictions'"
-                class="ms-2 text-muted hover:text-primary transition"
-            >
-                <Transition name="icon-fade" mode="out-in">
-                    <ClockIcon v-if="showPredictions" key="target" class="size-5" />
-                    <TargetIcon v-else class="size-5" />
-                </Transition>
-            </button>
             <button type="button" @click="matchesCollapsed = !matchesCollapsed" v-if="props.allowCollapse">
                 <ChevronDownIcon v-if="!matchesCollapsed" class="size-5 ms-2 transition-transform duration-300"  />
                 <ChevronUpIcon v-else class="size-5 ms-2 transition-transform duration-300" />
@@ -27,6 +16,45 @@
 
     <TransitionGroup name="scores" tag="div">
         <template v-if="!matchesCollapsed || !props.allowCollapse">
+
+            <!-- View toggle: what is shown on top / underneath each match (locked gameweeks only) -->
+            <div v-if="showViewToggle" key="view-toggle" class="flex flex-wrap items-center gap-2 mb-2">
+                <div
+                    class="relative grid bg-gray-100 border border-gray-200 rounded-full p-0.5 text-sm"
+                    :style="{ gridTemplateColumns: `repeat(${availableViews.length}, minmax(0, 1fr))` }"
+                    role="tablist"
+                >
+                    <span
+                        class="absolute top-0.5 bottom-0.5 left-0.5 rounded-full bg-white shadow transition-transform duration-200 ease-out"
+                        :style="{
+                            width: `calc((100% - 0.25rem) / ${availableViews.length})`,
+                            transform: `translateX(${activeViewIndex * 100}%)`,
+                        }"
+                    ></span>
+                    <button
+                        v-for="view in availableViews"
+                        :key="view.value"
+                        type="button"
+                        role="tab"
+                        :aria-selected="viewMode === view.value"
+                        :title="view.title"
+                        @click.prevent="setViewMode(view.value)"
+                        class="relative z-10 flex items-center justify-center gap-1 px-3 py-1 rounded-full transition-colors whitespace-nowrap"
+                        :class="viewMode === view.value ? 'text-blue-600 font-medium' : 'text-gray-500 hover:text-gray-700'"
+                    >
+                        <component :is="view.icon" class="size-4" />
+                        {{ view.label }}
+                    </button>
+                </div>
+
+                <MemberLookup
+                    v-if="viewMode === 'member'"
+                    ref="memberLookup"
+                    :members="props.members ?? []"
+                    v-model="selectedMemberId"
+                    @close="onMemberLookupClosed"
+                />
+            </div>
 
             <DeadlineCard :deadline="props.deadline" v-if="props.deadline && !props.locked" />
 
@@ -62,11 +90,27 @@
                                 </div>
                             </div>
 
-                            <HomeAndAwayScore
-                                :homeScore="showFinalScores(match) ? match.final_home_score : predictedHome(match) ?? '-'"
-                                :awayScore="showFinalScores(match) ? match.final_away_score : predictedAway(match) ?? '-'"
-                                :class="!showPredictions ? getPredictionColor(match) : ''"
-                            />
+                            <Transition name="fade-slide" mode="out-in">
+                                <div :key="topRowKey(match)" class="flex justify-center">
+                                    <HomeAndAwayScore
+                                        v-if="topRow(match) === 'final'"
+                                        :homeScore="match.final_home_score"
+                                        :awayScore="match.final_away_score"
+                                    />
+                                    <HomeAndAwayScore
+                                        v-else-if="topRow(match) === 'member'"
+                                        :homeScore="memberPrediction(match)?.predicted_home_score"
+                                        :awayScore="memberPrediction(match)?.predicted_away_score"
+                                        :class="getPredictionColor(match, memberPrediction(match)?.predicted_home_score, memberPrediction(match)?.predicted_away_score)"
+                                    />
+                                    <HomeAndAwayScore
+                                        v-else
+                                        :homeScore="predictedHome(match)"
+                                        :awayScore="predictedAway(match)"
+                                        :class="getPredictionColor(match)"
+                                    />
+                                </div>
+                            </Transition>
 
                             <div class="flex items-center space-x-2 justify-start">
                                 <div class="flex items-center gap-2 min-w-0">
@@ -87,11 +131,11 @@
                             <div></div>
                             <Transition name="fade-slide" mode="out-in">
                                 <div
-                                    :key="String(showFinalScores(match))"
+                                    :key="String(topRow(match) !== 'mine')"
                                     class="flex justify-center"
                                 >
                                     <HomeAndAwayScore
-                                        v-if="showFinalScores(match)"
+                                        v-if="topRow(match) !== 'mine'"
                                         :homeScore="predictedHome(match)"
                                         :awayScore="predictedAway(match)"
                                         :class="getPredictionColor(match)"
@@ -171,11 +215,20 @@
  * change: `record.hasChanges` drives the "Submit" / "Saved" button, and every card
  * showing the same records (e.g. two tabs) stays in sync without events.
  * Submitting sends them through the upsert_predictions RPC and reloads the records.
+ *
+ * Once the gameweek is locked a toggle row picks what each match shows on top / underneath:
+ *  - 'time'   : my prediction / kick-off time (default)
+ *  - 'actual' : the final score / my prediction (needs `showActualAndPredictedScores`)
+ *  - 'member' : a group member's prediction / my prediction (needs `members`). The member
+ *               is picked with a searchable lookup; their predictions come in through
+ *               `memberPredictions` (`member-selected` tells the parent whom to load).
  */
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import DateUtils from '../utils/dateUtils';
 import { LockClosedIcon, ChevronDownIcon, ChevronUpIcon, ChevronRightIcon } from "@heroicons/vue/24/solid";
-import { TargetIcon, ClockIcon, Check } from 'lucide-vue-next';
+import { TargetIcon, ClockIcon, UsersIcon, Check } from 'lucide-vue-next';
+import MemberLookup from './UI/input/MemberLookup.vue';
+import type { MemberLookupOption } from './UI/input/MemberLookup.vue';
 import { toast } from "vue3-toastify";
 import "vue3-toastify/dist/index.css";
 import HomeAndAwayScore from './UI/scoreCard/HomeAndAwayScore.vue';
@@ -198,6 +251,19 @@ export interface MyGameweekMatch {
     hasChanges?: boolean;
 }
 
+/** A group member to compare against (user_id, username, and optionally picture / colour). */
+export type PredictionsCardMember = MemberLookupOption;
+
+/** A group member's prediction for one match. */
+export interface MemberPrediction {
+    user_id: string;
+    match_id: string;
+    predicted_home_score: number | null;
+    predicted_away_score: number | null;
+}
+
+export type PredictionsViewMode = 'time' | 'actual' | 'member';
+
 export interface IProps {
     matches: MyGameweekMatch[];
     locked?: boolean;
@@ -217,6 +283,10 @@ export interface IProps {
     deadline?: Date | string;
     /** Show a missing prediction for an unfinished match as 0-0 (editable default). */
     defaultMissingToZero?: boolean;
+    /** Group members selectable in the 'member' view; the view is offered only when given. */
+    members?: PredictionsCardMember[];
+    /** Predictions of group members (at least the selected one's), matched on user_id + match_id. */
+    memberPredictions?: MemberPrediction[];
 }
 
 const props = withDefaults(defineProps<IProps>(), {
@@ -225,13 +295,96 @@ const props = withDefaults(defineProps<IProps>(), {
     includeSubmitBtn: true,
     defaultMissingToZero: true,
 });
-const emit = defineEmits<{ (e: 'predictions-submitted'): void }>();
+const emit = defineEmits<{
+    (e: 'predictions-submitted'): void;
+    /** A member was picked in the 'member' view (null when it was left). Load their predictions. */
+    (e: 'member-selected', userId: string | null): void;
+}>();
 
 const matchesCollapsed = ref(false);
 const isSubmitting = ref(false);
-const showPredictions = ref(false);
 
 const hasMatches = computed(() => props.matches.length > 0);
+
+// #region View mode
+const viewMode = ref<PredictionsViewMode>('time');
+const selectedMemberId = ref<string | null>(null);
+const memberLookup = ref<InstanceType<typeof MemberLookup> | null>(null);
+/** The view to return to if the member lookup is dismissed without picking anyone. */
+let viewBeforeMember: PredictionsViewMode = 'time';
+
+const availableViews = computed(() => {
+    const views: { value: PredictionsViewMode; label: string; title: string; icon: any }[] = [
+        { value: 'time', label: 'Times', title: 'My predictions with kick-off times', icon: ClockIcon },
+    ];
+    if (props.showActualAndPredictedScores) {
+        views.push({ value: 'actual', label: 'Results', title: 'Final scores with my predictions', icon: TargetIcon });
+    }
+    if (props.members?.length) {
+        views.push({ value: 'member', label: 'Compare', title: "A member's predictions with mine", icon: UsersIcon });
+    }
+    return views;
+});
+
+const showViewToggle = computed(() => props.locked && hasMatches.value && availableViews.value.length > 1);
+const activeViewIndex = computed(() => Math.max(0, availableViews.value.findIndex(v => v.value === viewMode.value)));
+
+/** The view actually applied: the toggle only takes effect while it is shown. */
+const effectiveView = computed<PredictionsViewMode>(() => showViewToggle.value ? viewMode.value : 'time');
+
+async function setViewMode(mode: PredictionsViewMode) {
+    if (mode === viewMode.value) return;
+    if (mode === 'member') {
+        viewBeforeMember = viewMode.value;
+        viewMode.value = 'member';
+        // A member must be picked: open the lookup straight away.
+        if (!selectedMemberId.value) {
+            await nextTick();
+            memberLookup.value?.open();
+        }
+        return;
+    }
+    viewMode.value = mode;
+}
+
+function onMemberLookupClosed(selected: boolean) {
+    if (!selected && !selectedMemberId.value) viewMode.value = viewBeforeMember;
+}
+
+watch(selectedMemberId, id => emit('member-selected', id));
+
+// Fall back to the default view when the current one stops being available.
+watch(availableViews, views => {
+    if (!views.some(v => v.value === viewMode.value)) viewMode.value = 'time';
+});
+watch(() => props.members, members => {
+    if (selectedMemberId.value && !members?.some(m => m.user_id === selectedMemberId.value)) {
+        selectedMemberId.value = null;
+    }
+});
+
+/** The selected member's predictions, by match id. */
+const memberPredictionsByMatch = computed(() => {
+    const byMatch = new Map<string, MemberPrediction>();
+    if (!selectedMemberId.value) return byMatch;
+    for (const prediction of props.memberPredictions ?? []) {
+        if (prediction.user_id === selectedMemberId.value) byMatch.set(prediction.match_id, prediction);
+    }
+    return byMatch;
+});
+
+const memberPrediction = (match: MyGameweekMatch) => memberPredictionsByMatch.value.get(match.id);
+
+/** What the top score row shows: the final score, the member's prediction, or mine. */
+function topRow(match: MyGameweekMatch): 'final' | 'member' | 'mine' {
+    if (effectiveView.value === 'actual' && isFinished(match)) return 'final';
+    if (effectiveView.value === 'member' && selectedMemberId.value) return 'member';
+    return 'mine';
+}
+
+const topRowKey = (match: MyGameweekMatch) =>
+    topRow(match) === 'member' ? `member:${selectedMemberId.value}` : topRow(match);
+// #endregion
 
 const isFinished = (match: MyGameweekMatch) =>
     match.final_home_score !== null && match.final_away_score !== null;
@@ -241,9 +394,6 @@ const missing = (match: MyGameweekMatch) =>
     props.defaultMissingToZero && !isFinished(match) ? 0 : undefined;
 const predictedHome = (match: MyGameweekMatch) => match.predicted_home_score ?? missing(match);
 const predictedAway = (match: MyGameweekMatch) => match.predicted_away_score ?? missing(match);
-
-const showFinalScores = (match: MyGameweekMatch) =>
-    !!props.showActualAndPredictedScores && isFinished(match) && showPredictions.value;
 
 const isEditable = (match: MyGameweekMatch) => !props.locked && !isFinished(match);
 
@@ -314,10 +464,13 @@ function getPointsColor(points: number) {
     if (points > 0) { return 'text-green-500'; }
 }
 
-function getPredictionColor(match: MyGameweekMatch) {
-    const home = predictedHome(match);
-    const away = predictedAway(match);
-    if (home === undefined || away === undefined || !isFinished(match)) {
+/** Colour of a prediction (mine by default) by how it compares to the final score. */
+function getPredictionColor(
+    match: MyGameweekMatch,
+    home: number | null | undefined = predictedHome(match),
+    away: number | null | undefined = predictedAway(match),
+) {
+    if (home == null || away == null || !isFinished(match)) {
         return "text-gray-600";
     }
     if (home === match.final_home_score && away === match.final_away_score) {
@@ -352,14 +505,5 @@ function getPredictionColor(match: MyGameweekMatch) {
 .fade-slide-leave-to {
     opacity: 0;
     transform: translateY(4px);
-}
-
-.icon-fade-enter-active,
-.icon-fade-leave-active {
-    transition: opacity 120ms ease;
-}
-.icon-fade-enter-from,
-.icon-fade-leave-to {
-    opacity: 0;
 }
 </style>

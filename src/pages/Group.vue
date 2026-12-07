@@ -165,6 +165,9 @@
                     :totalPoints="activeGameweek?.is_locked ? currentUserGameweekData?.total_points : null"
                     :group-scoring="groupScoring"
                     :show-actual-and-predicted-scores="true"
+                    :members="compareMembers"
+                    :memberPredictions="memberPredictions"
+                    @member-selected="onCompareMemberSelected"
                     :deadline="activeGameweek?.deadline"
                   >
                   <template #header>
@@ -206,6 +209,9 @@
                   :totalPoints="activeGameweek?.is_locked ? currentUserGameweekData?.total_points : null"
                   :group-scoring="groupScoring"
                   showActualAndPredictedScores
+                  :members="compareMembers"
+                  :memberPredictions="memberPredictions"
+                  @member-selected="onCompareMemberSelected"
                 >
                   <template #header>
                     <router-link 
@@ -384,6 +390,7 @@ const groupSeasonsDs = getDataObjectById<any>(DO.groupSeasons)!;
 const seasonGameweeksDs = getDataObjectById<any>(DO.seasonGameweeks)!;
 const myGameweekMatchesDs = getDataObjectById<any>(DO.myGameweekMatches)!;
 const gameweekLeaderboardDs = getDataObjectById<any>(DO.gameweekLeaderboard)!;
+const predictionsDs = getDataObjectById<any>(DO.predictions)!;
 </script>
 
 <script setup lang="ts">
@@ -420,6 +427,7 @@ import {
   ensureActiveGameweek,
   ensureActiveSeason,
   ensureGroup,
+  ensureScope,
   isScopeLoaded,
   scopeFor,
 } from "../api/dataObjectStore";
@@ -522,6 +530,30 @@ const gameweekStandings = (gameweekId?: string): GwLeaderboardEntry[] =>
     : [];
 
 const gwLeaderboard = computed(() => gameweekStandings(activeGameweek.value?.id));
+
+/** Other (approved) members to compare predictions with, once the active gameweek is locked. */
+const compareMembers = computed(() => activeGameweek.value?.is_locked
+  ? members.value
+      .filter(x => x.user_id !== userStore.user?.id)
+      .map(x => ({
+        user_id: x.user_id,
+        username: x.username,
+        profile_picture_url: x.profile_picture_url,
+        bg_colour: x.bg_colour,
+      }))
+  : []
+);
+
+// Everyone's predictions for the active gameweek are only loaded once a member is picked.
+const predictionsScope = computed(() => activeGameweek.value ? scopeFor.gameweekPredictions(activeGameweek.value.id) : undefined);
+const memberPredictions = computed(() => predictionsScope.value && isScopeLoaded(DO.predictions, predictionsScope.value.key)
+  ? predictionsDs.data.filter(p => p.gameweek_id === activeGameweek.value!.id)
+  : []
+);
+
+function onCompareMemberSelected(userId: string | null) {
+  if (userId && predictionsScope.value) ensureScope(DO.predictions, predictionsScope.value);
+}
 const prevGwLeaderboard = computed(() => gameweekStandings(prevGameweek.value?.id));
 
 const currentUserGameweekData = computed(() => gwLeaderboard.value.find(x => x.user_id == userStore.user?.id));
