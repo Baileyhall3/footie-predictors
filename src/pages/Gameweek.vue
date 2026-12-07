@@ -88,6 +88,9 @@
                     :group-scoring="groupScoring"
                     showActualAndPredictedScores
                     :deadline="gameweek?.deadline"
+                    :members="otherMembers"
+                    :memberPredictions="memberPredictions"
+                    @member-selected="onMemberSelected"
                 />
               </template>
               <p v-else class="text-gray-500">No predictions made for this gameweek yet.</p>
@@ -190,6 +193,7 @@ const gameweekDs = getDataObjectById<any>(DO.gameweek)!;
 const groupDs = getDataObjectById<any>(DO.group)!;
 const myGameweekMatchesDs = getDataObjectById<any>(DO.myGameweekMatches)!;
 const gameweekLeaderboardDs = getDataObjectById<any>(DO.gameweekLeaderboard)!;
+const predictionsDs = getDataObjectById<any>(DO.predictions)!;
 </script>
 
 <script setup lang="ts">
@@ -292,6 +296,30 @@ const leaderboard = computed<GwLeaderboardEntry[]>(() => leaderboardLoaded.value
   ? gameweekLeaderboardDs.data.filter(x => x.gameweek_id === gameweekId.value)
   : []
 );
+
+/** Other members in this gameweek's standings, to compare predictions with (locked gameweeks only). */
+const otherMembers = computed(() => gameweek.value?.is_locked
+  ? leaderboard.value
+      .filter(x => x.user_id !== userStore.user?.id)
+      .map(x => ({
+        user_id: x.user_id,
+        username: x.username,
+        profile_picture_url: x.profile_picture_url,
+        bg_colour: x.bg_colour,
+      }))
+  : []
+);
+
+// Everyone's predictions for the gameweek are only loaded once a member is picked to compare with.
+const predictionsScope = computed(() => scopeFor.gameweekPredictions(gameweekId.value));
+const memberPredictions = computed(() => isScopeLoaded(DO.predictions, predictionsScope.value.key)
+  ? predictionsDs.data.filter(p => p.gameweek_id === gameweekId.value)
+  : []
+);
+
+function onMemberSelected(userId: string | null) {
+  if (userId) ensureScope(DO.predictions, predictionsScope.value);
+}
 
 const currentUserGameweekData = computed(() => leaderboard.value.find(x => x.user_id == userStore.user?.id));
 const userGameweekScore = computed(() => currentUserGameweekData.value?.total_points);
