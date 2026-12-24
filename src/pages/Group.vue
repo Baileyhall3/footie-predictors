@@ -24,137 +24,184 @@
           </template>
         </GroupMobileHeader>
         <!-- Group header Section -->
-         <PageHeader>
+        <TabbedPage>
           <template #header>
-            <img 
-              :src="group?.icon_url ?? '/images/green-football-md.png'" 
-              class="w-10 h-10 flex-shrink-0" 
-              alt="Group Logo"
-            />
-            <h2 class="text-2xl font-bold truncate">{{ group?.name }}</h2>
-          </template>
-          <template #actionItems>
-            <GroupActionItems 
-              v-if="!isMobileNav"
-              :group="group" 
-              :activeSeason="activeSeason"
-              :active-gameweek="activeGameweek"
-              @leftGroupClicked="updateMemberStatus(false, false)"
-            />
-          </template>
-          <template #details>
-            <p class="text-gray-500" v-if="group?.description">{{ group?.description }}</p>
-          </template>
-        </PageHeader>
-        <LoadingContainer v-if="!gameweeksLoaded" bgColor="none" />
-        <Tabs v-else :key="groupId">
-          <Tab header="Overview">
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 md:gap-8">
-              <RoundedContainer headerText="Group Info">
-                <p class="text-sm text-gray-600"><span class="font-semibold">Owner:</span> {{ group?.owner }}</p>
-                <p class="text-sm text-gray-600 mt-1"><span class="font-semibold">Established:</span> {{ DateUtils.toLongDate(group?.created_at) }}</p>
-                <p class="text-sm text-gray-600 mt-1"><span class="font-semibold">Scoring System:</span> {{ getScoringSystem(group) }}</p>
-                
-                <p v-if="group.is_public" class="text-sm text-gray-600 mt-1"><span class="font-semibold">Public:</span> Anyone can join</p>
-                <p v-else class="text-sm text-gray-600 mt-1"><span class="font-semibold">Private:</span> Join by PIN or request approval</p>
-              </RoundedContainer>
-              <RoundedContainer>
-                <template #header>
-                    <h3 class="text-xl font-semibold">
-                        <router-link 
-                            :to="`/season/${activeSeason?.id}`" 
-                            class="text-blue-600 hover:underline"
-                        >
-                            {{ activeSeason?.name }}
-                        </router-link>
-                    </h3>
-                </template>
-                <div class="mb-4 grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
-                  <div class="flex flex-col">
-                    <span class="opacity-75">Start&nbsp;Date</span>
-                    <span class="font-medium">
-                      {{ activeSeason?.start_date ? DateUtils.toShortDate(activeSeason.start_date) : 'TBD' }}
-                    </span>
-                  </div>
-  
-                  <div class="flex flex-col">
-                    <span class="opacity-75">End&nbsp;Date</span>
-                    <span class="font-medium">
-                      {{ activeSeason?.end_date ? DateUtils.toShortDate(activeSeason.end_date) : '—' }}
-                    </span>
-                  </div>
-                </div>
-                <p class="text-sm text-gray-500" v-if="group?.iAmOwner && activeSeason?.is_finished">
-                  This season has now ended. 
-                  <span class="text-blue-600 hover:underline hover:cursor-pointer" @click="createSeasonDialog.show()">
-                    Create a new season
-                  </span> 
-                  to begin predicting once more!
-                </p>
-              </RoundedContainer>
-            </div>
-
-            <RoundedContainer v-if="gameweeks.length === 0 && !activeSeason?.is_finished && !activeSeason?.competition_season_id && group.iAmAdmin " class="mx-auto text-center">
-              <h2 class="text-xl font-semibold mb-2">You haven't created a gameweek yet</h2>
-              <p class="text-gray-600 mb-6">Set one up now to start predicting with your group members!</p>
-              <router-link :to="`/group/${group?.id}/create-gameweek`">
-                <button class="px-6 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-lg transition">
-                  Create Gameweek
-                </button>
-              </router-link>
-            </RoundedContainer>
-
-            <RoundedContainer v-if="prevGwLeaderboard.length && !activeGameweek?.is_locked && currentUserPrevGameweekData" collapsable>
+             <PageHeader>
               <template #header>
-                <h3 class="text-xl font-semibold">
-                  <router-link 
-                      :to="`/gameweek/${prevGameweek?.id}`" 
-                      class="text-blue-600 hover:underline"
-                  >
-                      Previous Gameweek
-                  </router-link>
-                </h3>
+                <img 
+                  :src="group?.icon_url ?? '/images/green-football-md.png'" 
+                  class="w-10 h-10 flex-shrink-0" 
+                  alt="Group Logo"
+                />
+                <h2 class="text-2xl font-bold truncate">{{ group?.name }}</h2>
               </template>
-              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                <StatRow icon="📈" label="Position" :value="currentUserPrevGameweekData.position" />
-                <StatRow icon="🔥" label="Total Points" :value="currentUserPrevGameweekData.total_points" />
-                <StatRow icon="✅" label="Correct Results" :value="currentUserPrevGameweekData.total_correct_results" />
-                <StatRow icon="🎯" label="Correct Scores" :value="currentUserPrevGameweekData.total_correct_scores" />
-              </div>
-            </RoundedContainer>
+              <template #actionItems>
+                <GroupActionItems 
+                  v-if="!isMobileNav"
+                  :group="group" 
+                  :activeSeason="activeSeason"
+                  :active-gameweek="activeGameweek"
+                  @leftGroupClicked="updateMemberStatus(false, false)"
+                />
+              </template>
+              <template #details>
+                <p class="text-gray-500" v-if="group?.description">{{ group?.description }}</p>
+              </template>
+            </PageHeader>
+          </template>
+          <LoadingContainer v-if="!gameweeksLoaded" bgColor="none" />
+          <Tabs v-else :key="groupId">
+            <Tab header="Overview">
+              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 md:gap-8">
+                <RoundedContainer headerText="Group Info">
+                  <p class="text-sm text-gray-600"><span class="font-semibold">Owner:</span> {{ group?.owner }}</p>
+                  <p class="text-sm text-gray-600 mt-1"><span class="font-semibold">Established:</span> {{ DateUtils.toLongDate(group?.created_at) }}</p>
+                  <p class="text-sm text-gray-600 mt-1"><span class="font-semibold">Scoring System:</span> {{ getScoringSystem(group) }}</p>
+                
+                  <p v-if="group.is_public" class="text-sm text-gray-600 mt-1"><span class="font-semibold">Public:</span> Anyone can join</p>
+                  <p v-else class="text-sm text-gray-600 mt-1"><span class="font-semibold">Private:</span> Join by PIN or request approval</p>
+                </RoundedContainer>
+                <RoundedContainer>
+                  <template #header>
+                      <h3 class="text-xl font-semibold">
+                          <router-link 
+                              :to="`/season/${activeSeason?.id}`" 
+                              class="text-blue-600 hover:underline"
+                          >
+                              {{ activeSeason?.name }}
+                          </router-link>
+                      </h3>
+                  </template>
+                  <div class="mb-4 grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+                    <div class="flex flex-col">
+                      <span class="opacity-75">Start&nbsp;Date</span>
+                      <span class="font-medium">
+                        {{ activeSeason?.start_date ? DateUtils.toShortDate(activeSeason.start_date) : 'TBD' }}
+                      </span>
+                    </div>
   
-            <template v-if="activeGameweek && activeGameweek?.is_finished && Object.keys(gameweekWinner).length > 0">
-              <GameweekWinnerCard 
-                :username="gameweekWinner.username"
-                :totalPoints="gameweekWinner.total_points"
-                :isCurrentUser="gameweekWinner.userIsGameweekWinner"
-                :weekNumber="activeGameweek?.week_number"
-              />
-              
-              <RoundedContainer class="mx-auto text-center" v-if="group.iAmAdmin">
-                <h2 class="text-xl font-semibold mb-2">Active gameweek has finished</h2>
-                <p class="text-gray-600 mb-6">Set up a new gameweek to keep predicting with your group members!</p>
+                    <div class="flex flex-col">
+                      <span class="opacity-75">End&nbsp;Date</span>
+                      <span class="font-medium">
+                        {{ activeSeason?.end_date ? DateUtils.toShortDate(activeSeason.end_date) : '—' }}
+                      </span>
+                    </div>
+                  </div>
+                  <p class="text-sm text-gray-500" v-if="group?.iAmOwner && activeSeason?.is_finished">
+                    This season has now ended. 
+                    <span class="text-blue-600 hover:underline hover:cursor-pointer" @click="createSeasonDialog.show()">
+                      Create a new season
+                    </span> 
+                    to begin predicting once more!
+                  </p>
+                </RoundedContainer>
+              </div>
+
+              <RoundedContainer v-if="gameweeks.length === 0 && !activeSeason?.is_finished && !activeSeason?.competition_season_id && group.iAmAdmin " class="mx-auto text-center">
+                <h2 class="text-xl font-semibold mb-2">You haven't created a gameweek yet</h2>
+                <p class="text-gray-600 mb-6">Set one up now to start predicting with your group members!</p>
                 <router-link :to="`/group/${group?.id}/create-gameweek`">
                   <button class="px-6 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-lg transition">
                     Create Gameweek
                   </button>
                 </router-link>
               </RoundedContainer>
-            </template>
 
-            <GroupLeaderboard 
-              :groupId="group.id" 
-              :activeGameweekId="activeGameweek ? activeGameweek.id : null" 
-              :seasonId="group?.active_season_id" 
-              hide-history-chart
-              leaderboardTitle="Season Leaderboard"
-            />
+              <RoundedContainer v-if="prevGwLeaderboard.length && !activeGameweek?.is_locked && currentUserPrevGameweekData" collapsable>
+                <template #header>
+                  <h3 class="text-xl font-semibold">
+                    <router-link 
+                        :to="`/gameweek/${prevGameweek?.id}`" 
+                        class="text-blue-600 hover:underline"
+                    >
+                        Previous Gameweek
+                    </router-link>
+                  </h3>
+                </template>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <StatRow icon="📈" label="Position" :value="currentUserPrevGameweekData.position" />
+                  <StatRow icon="🔥" label="Total Points" :value="currentUserPrevGameweekData.total_points" />
+                  <StatRow icon="✅" label="Correct Results" :value="currentUserPrevGameweekData.total_correct_results" />
+                  <StatRow icon="🎯" label="Correct Scores" :value="currentUserPrevGameweekData.total_correct_scores" />
+                </div>
+              </RoundedContainer>
   
-            <!-- Predictions section -->
-            <div class="bg-white shadow-lg rounded-xl p-6 mb-8" v-if="activeGameweek">
-              <LoadingContainer v-if="!matchesLoaded" bgColor="none" />
-              <div v-else-if="matches.length > 0">
+              <template v-if="activeGameweek && activeGameweek?.is_finished && Object.keys(gameweekWinner).length > 0">
+                <GameweekWinnerCard 
+                  :username="gameweekWinner.username"
+                  :totalPoints="gameweekWinner.total_points"
+                  :isCurrentUser="gameweekWinner.userIsGameweekWinner"
+                  :weekNumber="activeGameweek?.week_number"
+                />
+              
+                <RoundedContainer class="mx-auto text-center" v-if="group.iAmAdmin">
+                  <h2 class="text-xl font-semibold mb-2">Active gameweek has finished</h2>
+                  <p class="text-gray-600 mb-6">Set up a new gameweek to keep predicting with your group members!</p>
+                  <router-link :to="`/group/${group?.id}/create-gameweek`">
+                    <button class="px-6 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-lg transition">
+                      Create Gameweek
+                    </button>
+                  </router-link>
+                </RoundedContainer>
+              </template>
+
+              <GroupLeaderboard 
+                :groupId="group.id" 
+                :activeGameweekId="activeGameweek ? activeGameweek.id : null" 
+                :seasonId="group?.active_season_id" 
+                hide-history-chart
+                leaderboardTitle="Season Leaderboard"
+              />
+  
+              <!-- Predictions section -->
+              <div class="bg-white shadow-lg rounded-xl p-6 mb-8" v-if="activeGameweek">
+                <LoadingContainer v-if="!matchesLoaded" bgColor="none" />
+                <div v-else-if="matches.length > 0">
+                  <PredictionsCard
+                      :matches="matches"
+                      :locked="activeGameweek?.is_locked"
+                      :gameweekId="activeGameweek?.id"
+                      header="Your Predictions"
+                      showLockedIcon
+                      allowCollapse
+                      :matchesClickable="activeGameweek?.is_locked"
+                      :totalPoints="activeGameweek?.is_locked ? currentUserGameweekData?.total_points : null"
+                      :group-scoring="groupScoring"
+                      :show-actual-and-predicted-scores="true"
+                      :members="compareMembers"
+                      :memberPredictions="memberPredictions"
+                      @member-selected="onCompareMemberSelected"
+                      :deadline="activeGameweek?.deadline"
+                    >
+                    <template #header>
+                      <router-link 
+                        :to="`/gameweek/${activeGameweek.id}`" 
+                        class="text-xl  hover:text-blue-600"
+                      >
+                        <h3 class="text-xl font-semibold">
+                          GW-{{ activeGameweek?.week_number }} Predictions
+                        </h3>
+                    </router-link>
+                    </template>
+                  </PredictionsCard>
+                </div>
+                <p v-else class="text-gray-500">No predictions made for this gameweek yet.</p>
+              </div>
+            </Tab>
+            <Tab :header="`Gameweek ${activeGameweek.week_number}`" v-if="activeGameweek">
+              <RoundedContainer headerText="Gameweek Stats" v-if="activeGameweek.is_locked">
+                <LoadingContainer v-if="!gwLeaderboardLoaded" bgColor="none" />
+                <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <StatRow icon="🔥" label="Total Points" :value="currentUserGameweekData?.total_points" />
+                    <StatRow icon="📈" label="Position" :value="currentUserGameweekData?.position" />
+                    <StatRow icon="🥇" :label="activeGameweek.is_finished ? 'Winner' : 'Current Leader'" :value="currentLeader?.username" />
+                    <StatRow icon="🎯" label="Most Correct Scores" :value="`${userMostCorrectScores?.total_correct_scores} (${userMostCorrectScores?.username}) `" />
+                </div>
+              </RoundedContainer>
+              <RoundedContainer>
+                <LoadingContainer v-if="!matchesLoaded" bgColor="none" />
                 <PredictionsCard
+                    v-else-if="matches.length > 0"
                     :matches="matches"
                     :locked="activeGameweek?.is_locked"
                     :gameweekId="activeGameweek?.id"
@@ -164,186 +211,143 @@
                     :matchesClickable="activeGameweek?.is_locked"
                     :totalPoints="activeGameweek?.is_locked ? currentUserGameweekData?.total_points : null"
                     :group-scoring="groupScoring"
-                    :show-actual-and-predicted-scores="true"
+                    showActualAndPredictedScores
                     :members="compareMembers"
                     :memberPredictions="memberPredictions"
                     @member-selected="onCompareMemberSelected"
-                    :deadline="activeGameweek?.deadline"
                   >
-                  <template #header>
-                    <router-link 
-                      :to="`/gameweek/${activeGameweek.id}`" 
-                      class="text-xl  hover:text-blue-600"
-                    >
-                      <h3 class="text-xl font-semibold">
-                        GW-{{ activeGameweek?.week_number }} Predictions
-                      </h3>
-                  </router-link>
-                  </template>
-                </PredictionsCard>
-              </div>
-              <p v-else class="text-gray-500">No predictions made for this gameweek yet.</p>
-            </div>
-          </Tab>
-          <Tab :header="`Gameweek ${activeGameweek.week_number}`" v-if="activeGameweek">
-            <RoundedContainer headerText="Gameweek Stats" v-if="activeGameweek.is_locked">
-              <LoadingContainer v-if="!gwLeaderboardLoaded" bgColor="none" />
-              <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <StatRow icon="🔥" label="Total Points" :value="currentUserGameweekData?.total_points" />
-                  <StatRow icon="📈" label="Position" :value="currentUserGameweekData?.position" />
-                  <StatRow icon="🥇" :label="activeGameweek.is_finished ? 'Winner' : 'Current Leader'" :value="currentLeader?.username" />
-                  <StatRow icon="🎯" label="Most Correct Scores" :value="`${userMostCorrectScores?.total_correct_scores} (${userMostCorrectScores?.username}) `" />
-              </div>
-            </RoundedContainer>
-            <RoundedContainer>
-              <LoadingContainer v-if="!matchesLoaded" bgColor="none" />
-              <PredictionsCard
-                  v-else-if="matches.length > 0"
-                  :matches="matches"
-                  :locked="activeGameweek?.is_locked"
-                  :gameweekId="activeGameweek?.id"
-                  header="Your Predictions"
-                  showLockedIcon
-                  allowCollapse
-                  :matchesClickable="activeGameweek?.is_locked"
-                  :totalPoints="activeGameweek?.is_locked ? currentUserGameweekData?.total_points : null"
-                  :group-scoring="groupScoring"
-                  showActualAndPredictedScores
-                  :members="compareMembers"
-                  :memberPredictions="memberPredictions"
-                  @member-selected="onCompareMemberSelected"
-                >
-                  <template #header>
-                    <router-link 
-                      :to="`/gameweek/${activeGameweek.id}`" 
-                      class="text-xl  hover:text-blue-600"
-                    >
-                      <h3 class="text-xl font-semibold">
-                        GW-{{ activeGameweek?.week_number }} Predictions
-                      </h3>
-                  </router-link>
-                  </template>
-                </PredictionsCard>
-              <p v-else class="text-gray-500">No predictions made for this gameweek yet.</p>
-            </RoundedContainer>
+                    <template #header>
+                      <router-link 
+                        :to="`/gameweek/${activeGameweek.id}`" 
+                        class="text-xl  hover:text-blue-600"
+                      >
+                        <h3 class="text-xl font-semibold">
+                          GW-{{ activeGameweek?.week_number }} Predictions
+                        </h3>
+                    </router-link>
+                    </template>
+                  </PredictionsCard>
+                <p v-else class="text-gray-500">No predictions made for this gameweek yet.</p>
+              </RoundedContainer>
   
-            <RoundedContainer headerText="Current Standings" v-if="activeGameweek?.is_locked">
-              <p v-if="gwLeaderboardLastUpdated" class="text-gray-500">Last Updated: {{ DateUtils.toDateTime(gwLeaderboardLastUpdated) }}</p>
-              <LoadingContainer v-if="!gwLeaderboardLoaded" bgColor="none" />
-              <div v-else-if="gwLeaderboard.length">
-                <LeaderboardCard 
-                  :leaderboard="gwLeaderboard"
-                  :gameweekId="activeGameweek?.id"
-                  :includeUserPredictionLink="activeGameweek?.is_locked"
-                  :winnerId="activeGameweek?.winner_id"
-                />
-              </div>
-              <p v-else class="text-gray-500 py-2">No leaderboard data available.</p>
-            </RoundedContainer>
-          </Tab>
-          <Tab header="Seasons">
-            <RoundedContainer v-if="seasons?.length">
-              <template v-for="(season, index) in seasons" :key="season.id">
-                <div class="flex justify-between items-center py-3" :class="{ 'border-b' : index !== seasons.length - 1}">
-                    <div>
-                        <div class="items-center flex">
-                            <router-link :to="`/season/${season.id}`" class="text-blue-600 hover:underline font-medium">
-                                {{ season.name }}
-                            </router-link>
-                        </div>
-                        <div class="text-sm text-gray-500">
-                            {{ season.start_date ? DateUtils.toShortDate(season.start_date) : 'TBD' }} - 
-                            {{ season.end_date ? DateUtils.toShortDate(season.end_date) : 'TBD' }}
-                        </div>
-                    </div>
+              <RoundedContainer headerText="Current Standings" v-if="activeGameweek?.is_locked">
+                <p v-if="gwLeaderboardLastUpdated" class="text-gray-500">Last Updated: {{ DateUtils.toDateTime(gwLeaderboardLastUpdated) }}</p>
+                <LoadingContainer v-if="!gwLeaderboardLoaded" bgColor="none" />
+                <div v-else-if="gwLeaderboard.length">
+                  <LeaderboardCard 
+                    :leaderboard="gwLeaderboard"
+                    :gameweekId="activeGameweek?.id"
+                    :includeUserPredictionLink="activeGameweek?.is_locked"
+                    :winnerId="activeGameweek?.winner_id"
+                  />
+                </div>
+                <p v-else class="text-gray-500 py-2">No leaderboard data available.</p>
+              </RoundedContainer>
+            </Tab>
+            <Tab header="Seasons">
+              <RoundedContainer v-if="seasons?.length">
+                <template v-for="(season, index) in seasons" :key="season.id">
+                  <div class="flex justify-between items-center py-3" :class="{ 'border-b' : index !== seasons.length - 1}">
+                      <div>
+                          <div class="items-center flex">
+                              <router-link :to="`/season/${season.id}`" class="text-blue-600 hover:underline font-medium">
+                                  {{ season.name }}
+                              </router-link>
+                          </div>
+                          <div class="text-sm text-gray-500">
+                              {{ season.start_date ? DateUtils.toShortDate(season.start_date) : 'TBD' }} - 
+                              {{ season.end_date ? DateUtils.toShortDate(season.end_date) : 'TBD' }}
+                          </div>
+                      </div>
                     
-                    <div class="flex items-center gap-2">
-                        <div v-if="season.id === activeSeason?.id" class="text-sm bg-purple-100 text-purple-800 px-3 py-1 rounded-full transition">
-                            Active
-                        </div>
-                    </div>
+                      <div class="flex items-center gap-2">
+                          <div v-if="season.id === activeSeason?.id" class="text-sm bg-purple-100 text-purple-800 px-3 py-1 rounded-full transition">
+                              Active
+                          </div>
+                      </div>
+                  </div>
+                </template>
+              </RoundedContainer>
+            </Tab>
+            <Tab header="Leaderboard">
+              <GroupLeaderboard :groupId="group.id" :activeGameweekId="activeGameweek ? activeGameweek.id : null" :seasonId="group?.active_season_id" />
+            </Tab>
+            <Tab header="Stats">
+              <CombinedGroupStats :groupId="group.id" :seasonId="group?.active_season_id" />
+            </Tab>
+            <Tab header="Members" v-if="group?.iAmMember || (group?.iAmMember && group.is_public)">
+              <RoundedContainer :headerText="`Join Requests (${requestMembers.length})`" v-if="group?.iAmAdmin && requestMembers.length > 0">
+                <!-- <template #headerContent>
+                  <div class="flex">
+                    <button 
+                      @click="approveAllRequests()"
+                      class="text-sm bg-green-600 text-white px-3 py-1 me-2 rounded hover:bg-green-700 transition"
+                    >
+                      Approve All
+                    </button>
+                    <button 
+                      @click="rejectAllRequests()"
+                      class="text-xs bg-red-100 text-red-800 px-2 py-1 rounded transition"
+                    >
+                      Reject All
+                    </button>
+                  </div>
+                </template>             -->
+                <div v-if="members.length">
+                  <MembersCard :members="requestMembers">
+                    <template #additionalContent="{ member }">
+                      <Dropdown>
+                        <template #items>
+                            <button
+                                @click="approveMember(member)"
+                                class="dropdown-item item-separator"
+                            >
+                                Approve
+                            </button>
+                            <button
+                                @click="removeMember(member)"
+                                class="dropdown-item text-red-600"
+                            >
+                                Reject
+                            </button>
+                          </template>
+                      </Dropdown>
+                    </template>
+                  </MembersCard>
                 </div>
-              </template>
-            </RoundedContainer>
-          </Tab>
-          <Tab header="Leaderboard">
-            <GroupLeaderboard :groupId="group.id" :activeGameweekId="activeGameweek ? activeGameweek.id : null" :seasonId="group?.active_season_id" />
-          </Tab>
-          <Tab header="Stats">
-            <CombinedGroupStats :groupId="group.id" :seasonId="group?.active_season_id" />
-          </Tab>
-          <Tab header="Members" v-if="group?.iAmMember || (group?.iAmMember && group.is_public)">
-            <RoundedContainer :headerText="`Join Requests (${requestMembers.length})`" v-if="group?.iAmAdmin && requestMembers.length > 0">
-              <!-- <template #headerContent>
-                <div class="flex">
-                  <button 
-                    @click="approveAllRequests()"
-                    class="text-sm bg-green-600 text-white px-3 py-1 me-2 rounded hover:bg-green-700 transition"
+              </RoundedContainer>
+              <RoundedContainer :headerText="`Members (${members.length})`" v-if="group?.iAmMember || (group?.iAmMember && group.is_public)">
+                <template #headerContent v-if="group?.iAmAdmin">
+                  <!-- <button 
+                    v-if="members.length != group.max_members" 
+                    @click="openCreateMemberDialog()"
+                    class="text-sm bg-green-600 text-white px-3 py-1 rounded hover:bg-green-700 transition"
                   >
-                    Approve All
-                  </button>
+                    + Add Member
+                  </button> -->
                   <button 
-                    @click="rejectAllRequests()"
-                    class="text-xs bg-red-100 text-red-800 px-2 py-1 rounded transition"
+                    v-if="members.length === group.max_members"
+                    class="text-xs bg-red-100 text-red-800 px-2 py-1 rounded transition cursor-default"
                   >
-                    Reject All
+                    Max Members Reached
                   </button>
+                </template>            
+                <div v-if="members.length">
+                  <MembersCard 
+                    :members="members"
+                    :groupOwner="groupOwner"
+                    :gameweek="activeGameweek"
+                    includeProfileLink
+                    :groupId="group?.id"
+                    @update-admin-status="updateMemberAdminStatus"
+                    @member-removed="confirmRemoveMember"
+                  />
                 </div>
-              </template>             -->
-              <div v-if="members.length">
-                <MembersCard :members="requestMembers">
-                  <template #additionalContent="{ member }">
-                    <Dropdown>
-                      <template #items>
-                          <button
-                              @click="approveMember(member)"
-                              class="dropdown-item item-separator"
-                          >
-                              Approve
-                          </button>
-                          <button
-                              @click="removeMember(member)"
-                              class="dropdown-item text-red-600"
-                          >
-                              Reject
-                          </button>
-                        </template>
-                    </Dropdown>
-                  </template>
-                </MembersCard>
-              </div>
-            </RoundedContainer>
-            <RoundedContainer :headerText="`Members (${members.length})`" v-if="group?.iAmMember || (group?.iAmMember && group.is_public)">
-              <template #headerContent v-if="group?.iAmAdmin">
-                <!-- <button 
-                  v-if="members.length != group.max_members" 
-                  @click="openCreateMemberDialog()"
-                  class="text-sm bg-green-600 text-white px-3 py-1 rounded hover:bg-green-700 transition"
-                >
-                  + Add Member
-                </button> -->
-                <button 
-                  v-if="members.length === group.max_members"
-                  class="text-xs bg-red-100 text-red-800 px-2 py-1 rounded transition cursor-default"
-                >
-                  Max Members Reached
-                </button>
-              </template>            
-              <div v-if="members.length">
-                <MembersCard 
-                  :members="members"
-                  :groupOwner="groupOwner"
-                  :gameweek="activeGameweek"
-                  includeProfileLink
-                  :groupId="group?.id"
-                  @update-admin-status="updateMemberAdminStatus"
-                  @member-removed="confirmRemoveMember"
-                />
-              </div>
-              <p v-else class="text-gray-500 py-2">No members yet.</p>
-            </RoundedContainer>
-          </Tab>
-        </Tabs>
+                <p v-else class="text-gray-500 py-2">No members yet.</p>
+              </RoundedContainer>
+            </Tab>
+          </Tabs>
+        </TabbedPage>
       </template>
       <RoundedContainer v-else class="max-w-xl mx-auto mt-10 text-center">
         <div class="flex justify-center items-center gap-3 min-w-0 max-w-full flex-1 mb-4">
@@ -418,6 +422,7 @@ import CombinedGroupStats from "./CombinedGroupStats.vue";
 import GroupLeaderboard from "./GroupLeaderboard.vue";
 import Dropdown from "../components/UI/Dropdown.vue";
 import PageHeader from "../components/PageHeader.vue";
+import TabbedPage from '../components/layout/TabbedPage.vue';
 import type { Season, Gameweek, Group, GroupMember, GwLeaderboardEntry, GroupScoring } from '../types';
 import GroupMobileHeader from "../components/nav/GroupMobileHeader.vue";
 import { useLayout } from "../shared";
