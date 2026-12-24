@@ -7,8 +7,8 @@
 
 -- -------------------------------------------------------------------------------------
 -- 1. match_predictions: + id (the prediction id)
---    Used by the match, gameweek-predictions, user-gameweek-predictions and
---    user-group-profile pages (one data object, scoped per page).
+--    Used by the match, gameweek-predictions and user-group-profile
+--    pages (one data object, scoped per page).
 -- -------------------------------------------------------------------------------------
 create or replace view public.match_predictions as
  SELECT p.id AS prediction_id,

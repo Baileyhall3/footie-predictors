@@ -8,7 +8,7 @@
         </span>
         <component
             :is="props.includeUserPredictionLink && props.gameweekId ? 'router-link' : 'span'"
-            :to="props.includeUserPredictionLink && props.gameweekId ? `/user-gameweek-predictions/${props.gameweekId}/${user.user_id}` : undefined"
+            :to="props.includeUserPredictionLink && props.gameweekId ? { path: `/user-group-profile/${user.group_id}/${user.user_id}`, query: { season_id: user.season_id, gameweek_id: props.gameweekId } } : undefined"
         >
             <div class="flex items-center space-x-2">
                 <div v-if="user.profile_picture_url" class=" w-6 h-6 flex items-center justify-center rounded-full overflow-hidden me-2">
@@ -37,6 +37,8 @@ export interface User {
     position: number,
     movement: 'up' | 'down' | 'same',
     user_id: string,
+    group_id?: string,
+    season_id?: string,
     bg_colour: string,
     username: string,
     profile_picture_url: string,

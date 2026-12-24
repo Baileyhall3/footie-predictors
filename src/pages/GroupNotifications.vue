@@ -26,23 +26,25 @@
             <Tab header="Notifications">
                 <LoadingContainer v-if="notifsLoading" />
                 <template v-else>
-                    <div class="flex gap-2 mb-4 ">
+                    <div class="flex flex-col gap-2 mb-8 md:flex-row">
                         <button 
                             @click="markAllAsRead" 
-                            class="px-4 flex items-center bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
+                            class="px-4 py-2 flex items-center bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 justify-center md:justify-normal"
                             :disabled="unreadNotifications.length === 0"
                             :title="unreadNotifications.length === 0 ? 'All notifications have been read' : 'Mark all notifications as read'"
                         >
-                        <CheckCheck class="size-5 me-2" />
-                        Mark All as Read
-                    </button>
-                    <button @click="deleteAllRead" class="px-4 py-2 flex items-center bg-red-500 text-white rounded-md hover:bg-red-600 disabled:opacity-50"
-                        :disabled="readNotifications.length === 0"
-                        :title="readNotifications.length === 0 ? 'No notifications have been read' : 'Delete all notifications that have been read'"
-                    >
-                        <Trash2 class="size-5 me-2" />  
-                        Delete All Read
-                    </button>
+                            <CheckCheck class="size-5 me-2" />
+                            Mark All as Read
+                        </button>
+                        <button 
+                            @click="deleteAllRead" 
+                            class="px-4 py-2 flex items-center bg-red-500 text-white rounded-md hover:bg-red-600 disabled:opacity-50 justify-center md:justify-normal"
+                            :disabled="readNotifications.length === 0"
+                            :title="readNotifications.length === 0 ? 'No notifications have been read' : 'Delete all notifications that have been read'"
+                        >
+                            <Trash2 class="size-5 me-2" />  
+                            Delete All Read
+                        </button>
                     </div>
                     <RoundedContainer v-if="notifications.length === 0">
                         <p class="text-gray-600">

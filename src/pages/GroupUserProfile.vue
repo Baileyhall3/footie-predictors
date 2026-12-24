@@ -193,11 +193,13 @@ const selectedGameweekId = ref<string | null>(null);
 
 // #region Group & season
 watch(groupId, (id) => {
-    selectedSeasonId.value = null;
-    selectedGameweekId.value = null;
     if (id) ensureGroup(id);
 }, { immediate: true });
-watch(userId, () => { selectedGameweekId.value = null; });
+// Links from gameweek standings pass the season and gameweek to show.
+watch([groupId, userId], () => {
+    selectedSeasonId.value = route.query.season_id ? String(route.query.season_id) : null;
+    selectedGameweekId.value = route.query.gameweek_id ? String(route.query.gameweek_id) : null;
+}, { immediate: true });
 
 const groupLoaded = computed(() =>
     isScopeLoaded(DO.group, scopeFor.group(groupId.value).key)
@@ -272,7 +274,7 @@ const lockedGameweeks = computed(() => seasonDataLoaded.value
     ? seasonGameweeksDs.data.filter(x => x.is_locked).sort((a, b) => b.week_number - a.week_number)
     : []
 );
-const gameweekId = computed(() => selectedGameweekId.value
+const gameweekId = computed(() => lockedGameweeks.value.find(x => x.id === selectedGameweekId.value)?.id
     ?? lockedGameweeks.value.find(x => x.is_active)?.id
     ?? lockedGameweeks.value[0]?.id
     ?? null

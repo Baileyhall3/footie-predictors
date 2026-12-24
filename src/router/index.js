@@ -22,7 +22,6 @@ const AuthTest = () => import('../pages/AuthTest.vue');
 const Leaderboards = () => import('../pages/Leaderboards.vue');
 const GroupLeaderboards = () => import('../pages/GroupLeaderboards.vue');
 const MatchPredictions = () => import('../pages/MatchPredictions.vue');
-const UserGameweekPredictions = () => import('../pages/UserGameweekPredictions.vue');
 const GroupUserProfile = () => import('../pages/GroupUserProfile.vue');
 const UserNotifications = () => import('../pages/UserNotifications.vue');
 
@@ -210,16 +209,6 @@ const router = createRouter({
         isGroupContext: true
       }
     },
-    {
-      path: '/user-gameweek-predictions/:gameweek_id/:user_id',
-      name: 'User Gameweek Predictions',
-      component: UserGameweekPredictions,
-      meta: {
-        title: 'User Gameweek Predictions',
-        requiresAuth: true,
-        isGroupContext: true
-      }
-    }, 
     {
       path: '/user-group-profile/:group_id/:user_id',
       name: 'User Group Profile',
