@@ -82,6 +82,7 @@ export const DO = {
     leaderboardHistoryLatest: 'leaderboardHistoryLatest',
     leaderboardHistory: 'leaderboardHistory',
     seasonStats: 'seasonStats',
+    memberAchievements: 'memberAchievements',
     memberPredictionStatus: 'memberPredictionStatus',
     groupNotificationPreferences: 'groupNotificationPreferences',
 } as const;
@@ -372,6 +373,12 @@ export const scopeFor = {
     stats: (groupId: string, seasonId?: string | null): Scope => seasonId
         ? { key: `season:${seasonId}`, where: [eq('season_id', seasonId)] }
         : { key: `group:${groupId}`, where: [eq('group_id', groupId)] },
+
+    /** Every achievement, with whether this member unlocked it in this group. */
+    memberAchievements: (groupId: string, userId: string): Scope => ({
+        key: `group:${groupId}:user:${userId}`,
+        where: [eq('group_id', groupId), eq('user_id', userId)],
+    }),
 };
 
 // #endregion
@@ -588,6 +595,11 @@ const achievementFields = [
     'is_unlocked', 'unlock_percentage',
 ];
 
+const memberAchievementFields = [
+    'id', 'group_id', 'user_id', 'achievement_id', 'code', 'name', 'description', 'scope',
+    'icon', 'is_hidden', 'awarded_at', 'is_unlocked', 'unlock_percentage', 'viewer_has_unlocked',
+];
+
 const memberPredictionStatusFields = [
     'id', 'user_id', 'group_id', 'username', 'bg_colour', 'profile_picture_url',
     'total_matches', 'predictions_submitted', 'gameweek_id', 'gameweek',
@@ -769,6 +781,11 @@ const definitions: Array<[DataObjectId, DataObjectOptions<any>]> = [
     [DO.seasonStats, {
         viewName: 'user_group_stats',
         fields: fields(userGroupStatsFields),
+    }],
+    [DO.memberAchievements, {
+        viewName: 'group_member_achievements_view',
+        fields: fields(memberAchievementFields),
+        sort: { field: 'achievement_id', direction: 'asc' },
     }],
     [DO.memberPredictionStatus, {
         viewName: 'group_members_admin_view',

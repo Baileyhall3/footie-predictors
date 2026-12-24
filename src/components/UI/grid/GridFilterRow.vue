@@ -27,7 +27,6 @@ import type { GridState } from './DataGrid.vue';
 import { XMarkIcon } from "@heroicons/vue/24/solid";
 import { MagnifyingGlassIcon } from "@heroicons/vue/24/outline";
 
-const filterString = ref<string>('');
 const isFocused = ref<boolean>(false);
 
 const props = defineProps<{
@@ -35,6 +34,11 @@ const props = defineProps<{
     gridState: GridState,
     disabled?: boolean
 }>();
+
+// Start from the active filter: this input is recreated whenever the filter row is hidden and shown.
+const filterString = ref<string>(
+    props.gridState.filterState?.activeFilters?.find(x => x.field === props.col.field)?.queryValue ?? ''
+);
 
 function handleFocus() {
     isFocused.value = true;
@@ -47,15 +51,13 @@ function handleBlur() {
 function applyFilterString(col: GridColProps) {
     if (filterString.value) {
         props.gridState.filterState?.apply({ field: col.field, queryValue: filterString.value });
+        props.gridState.load();
     } else {
         clearFilterString(col);
     }
-    props.gridState.load();
 }
 
 function clearFilterString(col: GridColProps) {
-    if (!filterString.value) { return; }
-
     filterString.value = '';
     props.gridState.filterState?.clear(col.field);
     props.gridState.load();

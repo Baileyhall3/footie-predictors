@@ -210,6 +210,8 @@ export interface Achievement {
     awarded_at: Date;
     icon: string;
     unlock_percentage: number;
+    /** Only on a member's achievements: whether the signed-in user has it themselves. */
+    viewer_has_unlocked?: boolean;
 }
 export interface Competition {
     id: string,

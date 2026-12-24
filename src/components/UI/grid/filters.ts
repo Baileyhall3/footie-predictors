@@ -16,27 +16,24 @@ export type GridFilterState = {
     clearAll: () => void
 }
 
-export const gridFilterState = reactive<GridFilterState>({
-    activeFilters: [],
-    apply: applyFilter,
-    parse: parseFilterQuery,
-    clear: clearFilterForField,
-    clearAll: clearAllFilters,
-});
-
-async function applyFilter(filterQuery: Query) {
-    gridFilterState.activeFilters?.push(filterQuery);
-    console.log('filters applied')
-}
-
-async function parseFilterQuery(filterQuery: Query) {
-    console.log('parsed filter string ', filterQuery)
-}
-
-async function clearFilterForField(field: string) {
-    gridFilterState.activeFilters = gridFilterState.activeFilters?.filter(x => x.field !== field);
-}
-
-async function clearAllFilters() {
-    console.log('all filters have been cleared')
+/** Creates the filters of ONE grid. Every grid needs its own, or filters leak between tables. */
+export function createGridFilterState(): GridFilterState {
+    const state: GridFilterState = reactive<GridFilterState>({
+        activeFilters: [],
+        /** One filter per column: applying a new one replaces the column's previous filter. */
+        apply: (filterQuery) => {
+            state.activeFilters = [
+                ...(state.activeFilters ?? []).filter(x => x.field !== filterQuery.field),
+                filterQuery,
+            ];
+        },
+        parse: (filterQuery) => console.log('parsed filter string ', filterQuery),
+        clear: (field) => {
+            state.activeFilters = state.activeFilters?.filter(x => x.field !== field);
+        },
+        clearAll: () => {
+            state.activeFilters = [];
+        },
+    });
+    return state;
 }

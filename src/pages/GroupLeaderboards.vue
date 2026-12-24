@@ -30,24 +30,61 @@
                 <template #actionItems>
                     <GroupLeaderboardActionItems :groupId="groupId" v-if="!isMobileNav" />
                 </template>
-
-                <template #details>
-                    <!-- <p class="text-gray-500">{{ currentLeader }}</p> -->
-                    <div class="flex items-end">
-                        <Lookup 
-                            displayText="Season: " 
-                            :data="seasonLkp" 
-                            @item-selected="setCurrentSeason" 
-                            bgColor="white" 
-                            :displayValue="currentSeason?.name"
-                        />
-                        <!-- {{ currentSeason?.name }} -->
-                    </div>
-                </template>
             </PageHeader>
-            <Tabs>
+            <SeasonPicker :seasons="seasonOptions" v-model="pickedSeason" class="shrink-0" />
+            <!-- Only one table, so no tabs; same scrolling and spacing as the tab content. -->
+            <div v-if="isAllTime" class="flex-1 overflow-y-auto min-h-0 pt-8">
+                <LoadingContainer v-if="!allTimeLoaded" bgColor="none" />
+                <DataGrid
+                    v-else
+                    :data="allTimeLeaderboard"
+                    hideVerticalLines
+                    headerBgColor="rgb(22 163 74 /1)"
+                    :hideFilterRow="hideGridFilterRow"
+                    :exportOptions="{
+                        sheetTitle: 'All-time Leaderboard',
+                        workBookTitle: `${group?.name}_all-time_leaderboard`
+                    }"
+                    disableActiveCell
+                >
+                    <template #cardHeader>
+                        <div class="items-center flex py-6 ms-2">
+                            <h3 class="text-xl font-semibold">All-time</h3>
+                            <button type="button" @click="hideGridFilterRow = !hideGridFilterRow">
+                                <FunnelIcon v-if="!hideGridFilterRow" class="size-5 ms-2" />
+                                <FunnelIconOutline v-else class="size-5 ms-2" />
+                            </button>
+                        </div>
+                    </template>
+                    <template #columns="{ row }">
+                        <GridCol field="position" colName="Pos" width="40px" disableFilter alignContent="center">
+                            <template #display="{ row }">
+                                <span class="font-medium w-6 text-center">{{ row.position }}.</span>
+                            </template>
+                        </GridCol>
+                        <GridCol field="username" colName="Username" width="200px">
+                            <template #display="{ row }">
+                                <UsernameDisplay :user="row" :currentUserId="userStore.user?.id" />
+                            </template>
+                        </GridCol>
+                        <GridCol field="total_points" colName="Pts" width="60px" colTitle="Total Points" sortable type="number">
+                            <template #display="{ row }">
+                                <span class="text-green-600 font-semibold">{{ row.total_points }}</span>
+                            </template>
+                        </GridCol>
+                        <GridCol field="total_correct_scores" colName="CS" width="60px" colTitle="Correct Scores" sortable />
+                        <GridCol field="total_correct_results" colName="CR" width="60px" colTitle="Correct Results" sortable />
+                        <GridCol field="gameweek_wins" colName="W" width="60px" colTitle="Gameweek Wins" sortable />
+                        <GridCol field="seasons_won" colName="SW" width="60px" colTitle="Seasons Won" sortable />
+                        <GridCol field="seasons_played" colName="SP" width="60px" colTitle="Seasons Played" sortable />
+                    </template>
+                </DataGrid>
+            </div>
+            <Tabs v-else v-model="seasonTab">
                 <Tab header="Season">
+                    <LoadingContainer v-if="seasonLoading" bgColor="none" />
                     <DataGrid 
+                        v-else
                         ref="leaderboardGridRef"
                         :data="leaderboard" 
                         hideVerticalLines 
@@ -96,7 +133,9 @@
                     </DataGrid>
                 </Tab>
                 <Tab header="Gameweeks">
+                    <LoadingContainer v-if="seasonLoading" bgColor="none" />
                     <DataGrid 
+                        v-else
                         ref="gwLeaderboardGridRef"
                         :data="scores" 
                         hideVerticalLines 
@@ -156,7 +195,8 @@
                     </DataGrid>
                 </Tab>
                 <Tab header="History">
-                    <RoundedContainer>
+                    <LoadingContainer v-if="seasonLoading" bgColor="none" />
+                    <RoundedContainer v-else>
                         <template #header>
                             <h3 class="text-xl font-semibold">Leaderboard History</h3>
                         </template>
@@ -211,6 +251,8 @@ import { getDataObjectById } from 'supabase-dataobject-core';
 import { DO } from '../api/dataObjectStore';
 
 const groupDs = getDataObjectById<any>(DO.group)!;
+const groupMembersDs = getDataObjectById<any>(DO.groupMembers)!;
+const seasonStatsDs = getDataObjectById<any>(DO.seasonStats)!;
 const groupSeasonsDs = getDataObjectById<any>(DO.groupSeasons)!;
 const seasonGameweeksDs = getDataObjectById<any>(DO.seasonGameweeks)!;
 const seasonLeaderboardDs = getDataObjectById<any>(DO.seasonLeaderboard)!;
@@ -223,10 +265,13 @@ const gameweekLeaderboardDs = getDataObjectById<any>(DO.gameweekLeaderboard)!;
 import { ref, computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import LoadingScreen from "../components/LoadingScreen.vue";
+import LoadingContainer from '../components/LoadingContainer.vue';
 import "vue3-toastify/dist/index.css";
 import NoAccess from '../components/NoAccess.vue';
 import DoesNotExist from '../components/DoesNotExist.vue';
 import { userStore } from '../store/userStore';
+import SeasonPicker from '../components/UI/SeasonPicker.vue';
+import type { SeasonOption } from '../components/UI/SeasonPicker.vue';
 import Lookup from '../components/UI/Lookup.vue';
 import type { LookupOption } from '../components/UI/Lookup.vue';
 import LineChart from '../components/LineChart.vue';
@@ -245,6 +290,7 @@ import GroupMobileHeader from "../components/nav/GroupMobileHeader.vue";
 import { useLayout } from "../shared";
 import { ensureGroup, ensureScope, isScopeLoaded, scopeFor } from '../api/dataObjectStore';
 import { historyChart, withMovement } from '../utils/leaderboard';
+import { ALL_TIME, getAllTimeLeaderboard } from '../utils/groupStats';
 
 const route = useRoute();
 const { isMobileNav } = useLayout();
@@ -254,7 +300,10 @@ const leaderboardGridRef = ref();
 const isFilteringGw = ref<boolean>(false);
 
 const groupId = computed(() => String(route.params.id || route.query.id || ''));
+/** A season id, ALL_TIME, or null for the group's active season. */
 const selectedSeasonId = ref<string | null>(null);
+/** Kept here so the tab survives a visit to all-time. */
+const seasonTab = ref(0);
 const selectedGameweekId = ref<string | null>(null);
 
 // #region Group
@@ -273,14 +322,28 @@ const notInGroup = computed(() => !!group.value && !group.value.iAmMember);
 // #endregion
 
 // #region Season
-const seasonId = computed(() => selectedSeasonId.value ?? group.value?.active_season_id ?? null);
+const isAllTime = computed(() => selectedSeasonId.value === ALL_TIME);
+/** The season shown; null when showing all-time. */
+const seasonId = computed(() => isAllTime.value ? null : selectedSeasonId.value ?? group.value?.active_season_id ?? null);
 
-const seasonLkp = computed<LookupOption[]>(() => (groupLoaded.value ? groupSeasonsDs.data : []).map(x => ({
-    id: x.id,
-    name: `${x.name} ${x.is_active ? '(current)' : ''}`,
-    selected: x.id === seasonId.value,
-})));
-const currentSeason = computed(() => seasonLkp.value.find(x => x.id === seasonId.value));
+const seasons = computed(() => groupLoaded.value ? groupSeasonsDs.data : []);
+const currentSeason = computed(() => seasons.value.find(x => x.id === seasonId.value));
+const seasonOptions = computed<SeasonOption[]>(() => [
+    { id: ALL_TIME, name: 'All-time' },
+    ...seasons.value.map(x => ({
+        id: x.id,
+        name: x.name,
+        isCurrent: x.id === group.value?.active_season_id,
+    })),
+]);
+const pickedSeason = computed<string | null>({
+    get: () => isAllTime.value ? ALL_TIME : seasonId.value,
+    set: (id) => {
+        if (id === pickedSeason.value) return;
+        selectedSeasonId.value = id;
+        selectedGameweekId.value = null;
+    },
+});
 
 const seasonScope = computed(() => group.value && seasonId.value ? scopeFor.seasonData(groupId.value, seasonId.value) : null);
 const historyScope = computed(() => seasonId.value ? scopeFor.leaderboardHistory(seasonId.value) : null);
@@ -300,11 +363,7 @@ const seasonDataLoaded = computed(() => !!seasonScope.value
     && isScopeLoaded(DO.leaderboardHistoryLatest, historyLatestScope.value.key)
 );
 
-function setCurrentSeason(season: LookupOption | null) {
-    if (!season) return;
-    selectedSeasonId.value = String(season.id);
-    selectedGameweekId.value = null;
-}
+const seasonLoading = computed(() => !!seasonScope.value && !seasonDataLoaded.value);
 
 const leaderboard = computed(() => seasonDataLoaded.value
     ? withMovement(seasonLeaderboardDs.data, historyLatestDs.data)
@@ -321,6 +380,28 @@ const userLeaderboardHistory = computed(() => leaderboardHistory.value
 const chart = computed(() => historyChart(leaderboardHistory.value));
 const positionHistory = computed(() => chart.value.positionHistory);
 const posXLabels = computed(() => chart.value.posXLabels);
+// #endregion
+
+// #region All-time
+const statsScope = computed(() => scopeFor.stats(groupId.value));
+watch([isAllTime, statsScope], () => {
+    if (isAllTime.value && group.value?.iAmMember) ensureScope(DO.seasonStats, statsScope.value);
+});
+const allTimeLoaded = computed(() => isScopeLoaded(DO.seasonStats, statsScope.value.key)
+    && isScopeLoaded(DO.groupMembers, scopeFor.groupMembers(groupId.value).key)
+);
+/** Current members only, like the season leaderboards. */
+const allTimeLeaderboard = computed(() => {
+    if (!allTimeLoaded.value) return [];
+    const members = new Map<string, any>(groupMembersDs.data.map(x => [x.user_id, x]));
+    return getAllTimeLeaderboard(seasonStatsDs.data.filter(x => members.has(x.user_id)), seasons.value)
+        .map(x => ({
+            ...x,
+            group_id: groupId.value,
+            bg_colour: members.get(x.user_id).bg_colour,
+            profile_picture_url: members.get(x.user_id).profile_picture_url,
+        }));
+});
 // #endregion
 
 // #region Gameweek
@@ -354,5 +435,6 @@ const scores = computed(() => gameweekScope.value && isScopeLoaded(DO.gameweekLe
 );
 // #endregion
 
-const loading = computed(() => !groupLoaded.value || (!!group.value?.iAmMember && !seasonDataLoaded.value));
+// Only the first load blanks the page; switching season just reloads the tab.
+const loading = computed(() => !groupLoaded.value);
 </script>
