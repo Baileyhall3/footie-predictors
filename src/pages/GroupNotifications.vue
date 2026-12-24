@@ -6,61 +6,65 @@
             <GroupNotificationsActionItems :groupId="groupId" />
           </template>
         </GroupMobileHeader>
-        <PageHeader>
+        <TabbedPage>
             <template #header>
-                <img 
-                    :src="group?.icon_url ?? '/images/green-football-md.png'" 
-                    class="w-10 h-10 flex-shrink-0" 
-                    alt="Group Logo"
-                />
-                <div>
-                    <h2 class="text-2xl font-bold truncate">{{ group?.name }}</h2>
-                    <h6 class="text-gray-500">Notifications</h6>
-                </div>
+                <PageHeader>
+                    <template #header>
+                        <img 
+                            :src="group?.icon_url ?? '/images/green-football-md.png'" 
+                            class="w-10 h-10 flex-shrink-0" 
+                            alt="Group Logo"
+                        />
+                        <div>
+                            <h2 class="text-2xl font-bold truncate">{{ group?.name }}</h2>
+                            <h6 class="text-gray-500">Notifications</h6>
+                        </div>
+                    </template>
+                    <template #actionItems>
+                        <GroupNotificationsActionItems :groupId="groupId" v-if="!isMobileNav" />
+                    </template>
+                </PageHeader>
             </template>
-            <template #actionItems>
-                <GroupNotificationsActionItems :groupId="groupId" v-if="!isMobileNav" />
-            </template>
-        </PageHeader>
-        <Tabs>
-            <Tab header="Notifications">
-                <LoadingContainer v-if="notifsLoading" />
-                <template v-else>
-                    <div class="flex flex-col gap-2 mb-8 md:flex-row">
-                        <button 
-                            @click="markAllAsRead" 
-                            class="px-4 py-2 flex items-center bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 justify-center md:justify-normal"
-                            :disabled="unreadNotifications.length === 0"
-                            :title="unreadNotifications.length === 0 ? 'All notifications have been read' : 'Mark all notifications as read'"
-                        >
-                            <CheckCheck class="size-5 me-2" />
-                            Mark All as Read
-                        </button>
-                        <button 
-                            @click="deleteAllRead" 
-                            class="px-4 py-2 flex items-center bg-red-500 text-white rounded-md hover:bg-red-600 disabled:opacity-50 justify-center md:justify-normal"
-                            :disabled="readNotifications.length === 0"
-                            :title="readNotifications.length === 0 ? 'No notifications have been read' : 'Delete all notifications that have been read'"
-                        >
-                            <Trash2 class="size-5 me-2" />  
-                            Delete All Read
-                        </button>
-                    </div>
-                    <RoundedContainer v-if="notifications.length === 0">
-                        <p class="text-gray-600">
-                            No notifications for this group yet.
-                        </p>
-                    </RoundedContainer>
+            <Tabs>
+                <Tab header="Notifications">
+                    <LoadingContainer v-if="notifsLoading" />
+                    <template v-else>
+                        <div class="flex flex-col gap-2 mb-8 md:flex-row">
+                            <button 
+                                @click="markAllAsRead" 
+                                class="px-4 py-2 flex items-center bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 justify-center md:justify-normal"
+                                :disabled="unreadNotifications.length === 0"
+                                :title="unreadNotifications.length === 0 ? 'All notifications have been read' : 'Mark all notifications as read'"
+                            >
+                                <CheckCheck class="size-5 me-2" />
+                                Mark All as Read
+                            </button>
+                            <button 
+                                @click="deleteAllRead" 
+                                class="px-4 py-2 flex items-center bg-red-500 text-white rounded-md hover:bg-red-600 disabled:opacity-50 justify-center md:justify-normal"
+                                :disabled="readNotifications.length === 0"
+                                :title="readNotifications.length === 0 ? 'No notifications have been read' : 'Delete all notifications that have been read'"
+                            >
+                                <Trash2 class="size-5 me-2" />  
+                                Delete All Read
+                            </button>
+                        </div>
+                        <RoundedContainer v-if="notifications.length === 0">
+                            <p class="text-gray-600">
+                                No notifications for this group yet.
+                            </p>
+                        </RoundedContainer>
 
-                    <NotificationCard :notifications="notifications" @notification-deleted="getNotifications" />
-                </template>
-            </Tab>  
-            <Tab header="Preferences">
-                <RoundedContainer>
-                    <NotificationPreferences :preferences="preferences" />
-                </RoundedContainer>
-            </Tab>
-        </Tabs>
+                        <NotificationCard :notifications="notifications" @notification-deleted="getNotifications" />
+                    </template>
+                </Tab>  
+                <Tab header="Preferences">
+                    <RoundedContainer>
+                        <NotificationPreferences :preferences="preferences" />
+                    </RoundedContainer>
+                </Tab>
+            </Tabs>
+        </TabbedPage>
     </div>
 </template>
 
@@ -76,6 +80,7 @@ const myPreferencesDs = getDataObjectById<any>(DO.myNotificationPreferences)!;
 <script setup lang="ts">
 import { Tab, Tabs, RoundedContainer } from '../components/UI';
 import PageHeader from '../components/PageHeader.vue';
+import TabbedPage from '../components/layout/TabbedPage.vue';
 import { computed, watch } from 'vue';
 import type { Notification } from '../types';
 import { useRoute } from "vue-router";

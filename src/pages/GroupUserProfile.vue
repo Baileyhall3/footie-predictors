@@ -8,173 +8,179 @@
                     <GroupUserProfileActionItems :groupId="groupId" />
                 </template>
             </GroupMobileHeader>
-            <PageHeader>
+            <TabbedPage>
                 <template #header>
-                    <div v-if="user?.profile_picture_url" class="w-10 h-10 flex-shrink-0 flex items-center justify-center rounded-full overflow-hidden">
-                        <img :src="user.profile_picture_url" alt="Profile Image" class="object-cover w-full h-full" />
-                    </div>
-                    <div v-else class="flex items-center justify-center flex-shrink-0 rounded-full w-10 h-10 text-white text-sm font-medium"
-                        :style="{ backgroundColor: user?.bg_colour || '#ccc' }"
-                    >
-                        {{ user?.username.charAt(0).toUpperCase() }}
-                    </div>
-                    <div class="min-w-0">
-                        <h2 class="text-2xl font-semibold truncate">{{ isMe ? 'You' : user?.username }}</h2>
-                        <p class="text-sm text-gray-500">Member of {{ groupName }} since {{ DateUtils.toShortDate(user?.joined_at) }}</p>
-                    </div>
-                </template>
-
-                <template #actionItems>
-                    <GroupUserProfileActionItems :groupId="groupId" v-if="!isMobileNav" />
-                </template>
-
-                <template #details>
-                    <p class="text-xs font-medium uppercase tracking-wide text-gray-500 mb-2">
-                        {{ activeSeason?.name ?? 'Current season' }}
-                    </p>
-                    <div class="grid grid-cols-3 gap-2 md:gap-4">
-                        <StatTile label="Position" :value="headerStats.position" :trend="headerStats.movement" />
-                        <StatTile label="Score accuracy" :value="headerStats.accuracy" title="Correct scores as a percentage of correct results" />
-                        <StatTile label="Gameweek wins" :value="headerStats.wins" />
-                    </div>
-                </template>
-            </PageHeader>
-            <SeasonPicker :seasons="seasonOptions" v-model="pickedSeason" class="shrink-0" />
-
-            <Tabs v-if="isAllTime" key="all-time" v-model="allTimeTab">
-                <Tab header="Stats">
-                    <LoadingContainer v-if="!statsLoaded" bgColor="none" />
-                    <RoundedContainer v-else :headerText="`All-time in ${groupName}`">
-                        <div v-if="allTime" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                            <StatRow icon="📊" label="All-Time Rank" :value="`${ordinal(allTime.rank)} of ${allTime.rankedMembers}`" />
-                            <StatRow icon="⚽" label="Total Points" :value="allTime.totalPoints" />
-                            <StatRow icon="🔥" label="Avg. Points / Gameweek" :value="allTime.avgPoints" />
-                            <StatRow icon="🏆" label="Seasons Won" :value="allTime.seasonsWon" />
-                            <StatRow icon="🏅" label="Best Season Finish" :value="allTime.bestFinish ? ordinal(allTime.bestFinish) : '–'" />
-                            <StatRow icon="📅" label="Seasons Played" :value="allTime.seasonsPlayed" />
-                            <StatRow icon="🥇" label="Gameweek Wins" :value="allTime.gameweekWins" />
-                            <StatRow icon="🎯" label="Correct Scores" :value="allTime.correctScores" />
-                            <StatRow icon="✅" label="Correct Results" :value="allTime.correctResults" />
-                            <StatRow icon="📈" label="Score Accuracy" :value="allTime.accuracy + '%'" />
-                        </div>
-                        <p v-else class="text-gray-500 py-2">No stats data available.</p>
-                    </RoundedContainer>
-                </Tab>
-                <Tab header="Achievements">
-                    <MemberAchievements :groupId="groupId" :userId="userId" />
-                </Tab>
-            </Tabs>
-            <Tabs v-else key="season" v-model="seasonTab">
-                <Tab header="Predictions">
-                    <LoadingContainer v-if="seasonLoading" bgColor="none" />
-                    <ScoreCard2
-                        v-else-if="gameweekId"
-                        :matches="userGameweekPredictions"
-                        :header="gameweekHeader"
-                        :headerLink="`/gameweek/${gameweekId}`"
-                        :groupScoring="groupScoring"
-                        :totalPoints="gameweekTotalPoints"
-                        matchesClickable
-                        locked
-                        :gameweekId="predictionsLoaded ? gameweekId ?? undefined : undefined"
-                    >
-                        <template #filter>
-                            <Lookup displayText="Showing: " :data="gameweekLkp" @item-selected="setCurrentGameweek" />
+                    <PageHeader>
+                        <template #header>
+                            <div v-if="user?.profile_picture_url" class="w-10 h-10 flex-shrink-0 flex items-center justify-center rounded-full overflow-hidden">
+                                <img :src="user.profile_picture_url" alt="Profile Image" class="object-cover w-full h-full" />
+                            </div>
+                            <div v-else class="flex items-center justify-center flex-shrink-0 rounded-full w-10 h-10 text-white text-sm font-medium"
+                                :style="{ backgroundColor: user?.bg_colour || '#ccc' }"
+                            >
+                                {{ user?.username.charAt(0).toUpperCase() }}
+                            </div>
+                            <div class="min-w-0">
+                                <h2 class="text-2xl font-semibold truncate">{{ isMe ? 'You' : user?.username }}</h2>
+                                <p class="text-sm text-gray-500">Member of {{ groupName }} since {{ DateUtils.toShortDate(user?.joined_at) }}</p>
+                            </div>
                         </template>
-                        <template #empty>
-                            <LoadingContainer v-if="!predictionsLoaded" bgColor="none" />
-                            <p v-else class="text-gray-500 py-2">{{ user?.username }}'s predictions for this gameweek are not available.</p>
+
+                        <template #actionItems>
+                            <GroupUserProfileActionItems :groupId="groupId" v-if="!isMobileNav" />
                         </template>
-                    </ScoreCard2>
-                    <RoundedContainer v-else>
-                        <p class="text-gray-500 py-2">{{ user?.username }}'s predictions are not available yet.</p>
-                    </RoundedContainer>
-                </Tab>
-                <Tab header="Performance">
-                    <LoadingContainer v-if="seasonLoading" bgColor="none" />
-                    <template v-else-if="groupLeaderboard && groupLeaderboard.length > 0">
-                        <RoundedContainer headerText="Leaderboard">
-                            <template #headerContent>
-                                <router-link 
-                                :to="`/group/${groupId}/leaderboards`" 
-                                class="text-sm text-blue-600 hover:underline"
-                                >
-                                    View Full Leaderboard →
-                                </router-link>
+
+                        <template #details>
+                            <p class="text-xs font-medium uppercase tracking-wide text-gray-500 mb-2">
+                                {{ activeSeason?.name ?? 'Current season' }}
+                            </p>
+                            <div class="grid grid-cols-3 gap-2 md:gap-4">
+                                <StatTile label="Position" :value="headerStats.position" :trend="headerStats.movement" />
+                                <StatTile label="Score accuracy" :value="headerStats.accuracy" title="Correct scores as a percentage of correct results" />
+                                <StatTile label="Gameweek wins" :value="headerStats.wins" />
+                            </div>
+                        </template>
+                    </PageHeader>
+                </template>
+                <template #sticky>
+                    <SeasonPicker :seasons="seasonOptions" v-model="pickedSeason" />
+                </template>
+
+                <Tabs v-if="isAllTime" key="all-time" v-model="allTimeTab">
+                    <Tab header="Stats">
+                        <LoadingContainer v-if="!statsLoaded" bgColor="none" />
+                        <RoundedContainer v-else :headerText="`All-time in ${groupName}`">
+                            <div v-if="allTime" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                <StatRow icon="📊" label="All-Time Rank" :value="`${ordinal(allTime.rank)} of ${allTime.rankedMembers}`" />
+                                <StatRow icon="⚽" label="Total Points" :value="allTime.totalPoints" />
+                                <StatRow icon="🔥" label="Avg. Points / Gameweek" :value="allTime.avgPoints" />
+                                <StatRow icon="🏆" label="Seasons Won" :value="allTime.seasonsWon" />
+                                <StatRow icon="🏅" label="Best Season Finish" :value="allTime.bestFinish ? ordinal(allTime.bestFinish) : '–'" />
+                                <StatRow icon="📅" label="Seasons Played" :value="allTime.seasonsPlayed" />
+                                <StatRow icon="🥇" label="Gameweek Wins" :value="allTime.gameweekWins" />
+                                <StatRow icon="🎯" label="Correct Scores" :value="allTime.correctScores" />
+                                <StatRow icon="✅" label="Correct Results" :value="allTime.correctResults" />
+                                <StatRow icon="📈" label="Score Accuracy" :value="allTime.accuracy + '%'" />
+                            </div>
+                            <p v-else class="text-gray-500 py-2">No stats data available.</p>
+                        </RoundedContainer>
+                    </Tab>
+                    <Tab header="Achievements">
+                        <MemberAchievements :groupId="groupId" :userId="userId" />
+                    </Tab>
+                </Tabs>
+                <Tabs v-else key="season" v-model="seasonTab">
+                    <Tab header="Predictions">
+                        <LoadingContainer v-if="seasonLoading" bgColor="none" />
+                        <ScoreCard2
+                            v-else-if="gameweekId"
+                            :matches="userGameweekPredictions"
+                            :header="gameweekHeader"
+                            :headerLink="`/gameweek/${gameweekId}`"
+                            :groupScoring="groupScoring"
+                            :totalPoints="gameweekTotalPoints"
+                            matchesClickable
+                            locked
+                            :gameweekId="predictionsLoaded ? gameweekId ?? undefined : undefined"
+                        >
+                            <template #filter>
+                                <Lookup displayText="Showing: " :data="gameweekLkp" @item-selected="setCurrentGameweek" />
                             </template>
+                            <template #empty>
+                                <LoadingContainer v-if="!predictionsLoaded" bgColor="none" />
+                                <p v-else class="text-gray-500 py-2">{{ user?.username }}'s predictions for this gameweek are not available.</p>
+                            </template>
+                        </ScoreCard2>
+                        <RoundedContainer v-else>
+                            <p class="text-gray-500 py-2">{{ user?.username }}'s predictions are not available yet.</p>
+                        </RoundedContainer>
+                    </Tab>
+                    <Tab header="Performance">
+                        <LoadingContainer v-if="seasonLoading" bgColor="none" />
+                        <template v-else-if="groupLeaderboard && groupLeaderboard.length > 0">
+                            <RoundedContainer headerText="Leaderboard">
+                                <template #headerContent>
+                                    <router-link 
+                                    :to="`/group/${groupId}/leaderboards`" 
+                                    class="text-sm text-blue-600 hover:underline"
+                                    >
+                                        View Full Leaderboard →
+                                    </router-link>
+                                </template>
                                     
-                            <div v-if="groupLeaderboard && groupLeaderboard.length > 0">
-                                <LeaderboardCard 
-                                    :leaderboard="groupLeaderboard"
-                                    previewOnly
-                                    :userId="userId"
+                                <div v-if="groupLeaderboard && groupLeaderboard.length > 0">
+                                    <LeaderboardCard 
+                                        :leaderboard="groupLeaderboard"
+                                        previewOnly
+                                        :userId="userId"
+                                    />
+                                </div>
+                            </RoundedContainer>
+                            <RoundedContainer v-if="currentGameweek">
+                                <div v-if="scores.length">
+                                    <LeaderboardCard 
+                                        :leaderboard="scores"
+                                        includeHeader
+                                        allowCollapse
+                                        includeSearchBar
+                                        :gameweekId="currentGameweek?.id"
+                                        previewOnly
+                                        :userId="userId"
+                                    >
+                                        <template #filter>
+                                            <Lookup displayText="Showing: " :data="gameweekLkp" @item-selected="setCurrentGameweek" />
+                                        </template>
+                                        <template #header>
+                                            <h3 class="text-xl font-semibold">                    
+                                                <router-link 
+                                                    :to="`/gameweek/${currentGameweek?.id}`" 
+                                                    class="text-blue-600 hover:underline"
+                                                >
+                                                    {{ currentGameweek?.name }}
+                                                </router-link>
+                                            </h3>
+                                        </template>
+                                    </LeaderboardCard>
+                                </div>
+                                <p v-else class="text-gray-500 py-2">No leaderboard data available.</p>
+                            </RoundedContainer>
+                            <RoundedContainer headerText="History" v-if="positionHistory">
+                                <LineChart 
+                                    :lineData="positionHistory" 
+                                    :xLabels="posXLabels"
+                                    :options="{
+                                        stepSize: 1,
+                                        precision: 0,
+                                        beginAtZero: true,
+                                        reverse: true,
+                                        minY: 1
+                                    }" 
                                 />
+                            </RoundedContainer>
+                        </template>
+                        <p v-else class="text-gray-500 py-2">No leaderboard data available.</p>
+                    </Tab>
+                    <Tab header="Stats">
+                        <LoadingContainer v-if="!statsLoaded" bgColor="none" />
+                        <RoundedContainer v-else>
+                            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4" v-if="Object.keys(userStats).length > 0">
+                                <StatRow icon="⚽" label="Total Points" :value="userStats?.total_points" />
+                                <StatRow icon="🥇" label="Gameweek Wins" :value="userStats?.gameweek_wins" />
+                                <StatRow icon="🔥" label="Avg. Points / Gameweek" :value="userStats?.avg_points_per_gameweek" />
+                                <StatRow icon="🎯" label="Correct Scores" :value="userStats?.total_correct_scores" />
+                                <StatRow icon="✅" label="Correct Results" :value="userStats?.total_correct_results" />
+                                <StatRow icon="📈" label="Score Accuracy" :value="userStats?.correct_score_ratio_percent + '%'" />
                             </div>
+                            <p v-else class="text-gray-500 py-2">
+                                {{ isMe ? 'You have' : `${user?.username} has` }} no stats for this season.
+                            </p>
                         </RoundedContainer>
-                        <RoundedContainer v-if="currentGameweek">
-                            <div v-if="scores.length">
-                                <LeaderboardCard 
-                                    :leaderboard="scores"
-                                    includeHeader
-                                    allowCollapse
-                                    includeSearchBar
-                                    :gameweekId="currentGameweek?.id"
-                                    previewOnly
-                                    :userId="userId"
-                                >
-                                    <template #filter>
-                                        <Lookup displayText="Showing: " :data="gameweekLkp" @item-selected="setCurrentGameweek" />
-                                    </template>
-                                    <template #header>
-                                        <h3 class="text-xl font-semibold">                    
-                                            <router-link 
-                                                :to="`/gameweek/${currentGameweek?.id}`" 
-                                                class="text-blue-600 hover:underline"
-                                            >
-                                                {{ currentGameweek?.name }}
-                                            </router-link>
-                                        </h3>
-                                    </template>
-                                </LeaderboardCard>
-                            </div>
-                            <p v-else class="text-gray-500 py-2">No leaderboard data available.</p>
-                        </RoundedContainer>
-                        <RoundedContainer headerText="History" v-if="positionHistory">
-                            <LineChart 
-                                :lineData="positionHistory" 
-                                :xLabels="posXLabels"
-                                :options="{
-                                    stepSize: 1,
-                                    precision: 0,
-                                    beginAtZero: true,
-                                    reverse: true,
-                                    minY: 1
-                                }" 
-                            />
-                        </RoundedContainer>
-                    </template>
-                    <p v-else class="text-gray-500 py-2">No leaderboard data available.</p>
-                </Tab>
-                <Tab header="Stats">
-                    <LoadingContainer v-if="!statsLoaded" bgColor="none" />
-                    <RoundedContainer v-else>
-                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4" v-if="Object.keys(userStats).length > 0">
-                            <StatRow icon="⚽" label="Total Points" :value="userStats?.total_points" />
-                            <StatRow icon="🥇" label="Gameweek Wins" :value="userStats?.gameweek_wins" />
-                            <StatRow icon="🔥" label="Avg. Points / Gameweek" :value="userStats?.avg_points_per_gameweek" />
-                            <StatRow icon="🎯" label="Correct Scores" :value="userStats?.total_correct_scores" />
-                            <StatRow icon="✅" label="Correct Results" :value="userStats?.total_correct_results" />
-                            <StatRow icon="📈" label="Score Accuracy" :value="userStats?.correct_score_ratio_percent + '%'" />
-                        </div>
-                        <p v-else class="text-gray-500 py-2">
-                            {{ isMe ? 'You have' : `${user?.username} has` }} no stats for this season.
-                        </p>
-                    </RoundedContainer>
-                </Tab>
-                <Tab header="Achievements">
-                    <MemberAchievements :groupId="groupId" :userId="userId" />
-                </Tab>
-            </Tabs>
+                    </Tab>
+                    <Tab header="Achievements">
+                        <MemberAchievements :groupId="groupId" :userId="userId" />
+                    </Tab>
+                </Tabs>
+            </TabbedPage>
         </template>
     </div>
 </template>
@@ -204,6 +210,7 @@ import LoadingScreen from '../components/LoadingScreen.vue';
 import LoadingContainer from '../components/LoadingContainer.vue';
 import DoesNotExist from "../components/DoesNotExist.vue";
 import PageHeader from '../components/PageHeader.vue';
+import TabbedPage from '../components/layout/TabbedPage.vue';
 import DateUtils from '../utils/dateUtils';
 import RoundedContainer from '../components/UI/RoundedContainer.vue';
 import ScoreCard2 from '../components/ScoreCard2.vue';

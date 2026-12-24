@@ -1,7 +1,10 @@
 <template>
-    <div class="flex flex-col h-full min-h-0">
+    <div
+        class="flex flex-col"
+        :class="pageScroll ? 'page-scroll' : 'h-full min-h-0'"
+    >
         <!-- Tab headers -->
-        <div class="relative z-10 bg-white shrink-0 border-b">
+        <div class="z-10 bg-white shrink-0 border-b" :class="pageScroll ? 'sticky top-[var(--sticky-top)]' : 'relative'">
             <div class="flex overflow-x-auto no-scrollbar space-x-4">
                 <button v-for="(tab, index) in tabs"
                     :key="index"
@@ -20,7 +23,8 @@
 
         <!-- Tab content -->
          <div 
-            class="flex-1 overflow-y-auto min-h-0 touch-pan-y"
+            class="flex-1 touch-pan-y"
+            :class="{ 'overflow-y-auto min-h-0': !pageScroll }"
             @touchstart="onTouchStart"
             @touchmove="onTouchMove"
             @touchend="onTouchEnd"
@@ -33,7 +37,7 @@
 </template>
   
 <script setup lang="ts">
-import { ref, provide, reactive, computed, watch } from 'vue';
+import { ref, provide, inject, reactive, computed, watch } from 'vue';
 import type { TouchEvent } from 'vue'
 
 type BorderColor =
@@ -56,6 +60,11 @@ const emit = defineEmits<{
     (e: 'update:modelValue', value: number): void;
     (e: 'tab-selected', index: number): void;
 }>();
+
+// By default the tab content scrolls by itself. Inside a TabbedPage it scrolls with the page
+// and the tab headers stick, --sticky-top px from its top. Tabs nested in these tabs don't.
+const pageScroll = inject('pageScroll', false);
+provide('pageScroll', false);
 
 const tabs = reactive<{ header: string; index: number }[]>([]);
 // const loadedTabs = reactive<boolean[]>([]);
@@ -132,6 +141,13 @@ function onTouchEnd() {
 </script>
   
 <style scoped>
+/* Fill the page below whatever is stuck above, so on a phone the header stays scrolled
+   away when switching to a tab with little content (or one that is still loading). */
+@media (max-width: 767px) {
+  .page-scroll {
+    min-height: calc(100% - var(--sticky-top));
+  }
+}
 .no-scrollbar {
   -ms-overflow-style: none; /* IE and Edge */
   scrollbar-width: none; /* Firefox */
