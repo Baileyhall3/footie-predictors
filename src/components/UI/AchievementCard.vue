@@ -13,7 +13,7 @@
                 class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-2xl leading-none"
                 :class="props.achievement.is_unlocked ? 'bg-green-100' : 'bg-gray-300'"
             >
-                <template v-if="props.achievement.is_unlocked">
+                <template v-if="props.achievement.is_unlocked && !isHidden">
                     {{ props.achievement.icon }}
                 </template>
                 <span class="font-bold" v-else>
@@ -43,6 +43,7 @@
 
 <script setup lang="ts">
 import { Achievement } from '../../types';
+import { isAchievementHidden } from '../../utils/achievements';
 import { computed, ref } from 'vue'; 
 import AchievementDetail from '../dialogs/AchievementDetail.vue';
 
@@ -52,9 +53,7 @@ const props = defineProps<{
 
 const achievementDetail = ref(null);
 
-const isHidden = computed(() => {
-    return props.achievement.is_hidden && !props.achievement.is_unlocked;
-});
+const isHidden = computed(() => isAchievementHidden(props.achievement));
 
 function openDetailDialog() {
     achievementDetail.value?.show();

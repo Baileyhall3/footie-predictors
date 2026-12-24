@@ -4,7 +4,12 @@
         <div class="flex justify-between items-center mb-4" v-if="props.header && !slots.header">
             <div class="items-center flex">
                 <slot name="filter"></slot>
-                <h3 class="text-xl font-semibold">{{ props.header }}</h3>
+                <h3 class="text-xl font-semibold">
+                    <router-link v-if="props.headerLink" :to="props.headerLink" class="hover:text-blue-600">
+                        {{ props.header }}
+                    </router-link>
+                    <template v-else>{{ props.header }}</template>
+                </h3>
                 <LockClosedIcon class="size-5 ms-2" v-if="props.locked && props.showLockedIcon" />
                 <button type="button" @click="toggleMatchesCollapse" v-if="props.allowCollapse">
                     <ChevronDownIcon v-if="!matchesCollapsed" class="size-5 ms-2 transition-transform duration-300"  />
@@ -12,106 +17,76 @@
                 </button>
             </div>
             <slot name="headerActionItems"></slot>
-            <router-link 
-                :to="`/gameweek-predictions/${props.gameweekId}`" 
-                v-if="props.locked && props.gameweekId && !slots.headerActionItems"
-                class="text-sm text-blue-600 hover:underline"
-            >
-                View All →
-            </router-link>
+            <h3 class="text-lg" v-if="props.totalPoints !== null && props.totalPoints !== undefined">
+                <span class="font-semibold text-green-500">{{ props.totalPoints }}pts</span>
+            </h3>
         </div>
         <TransitionGroup name="scores" tag="div">
             <template v-if="(!matchesCollapsed && props.allowCollapse) || !props.allowCollapse">
-                <div v-for="(matchGroup, day) in groupedMatches" :key="day" :class="'mt-' + props.topMargin">
-                    <h3 class="text-lg mb-2" v-if="!props.disableTimeHeader">{{ day }}</h3>
-            
-                    <div :class="{ 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' : !props.oneMatchPerRow }">
-                        <component
-                            :is="props.matchesClickable ? 'router-link' : 'div'"
-                            :to="props.matchesClickable ? `/match/${match.match_id}` : undefined"
-                            :key="match.match_id"
-                            class="flex flex-col items-center py-2 bg-gray-100 mt-2 rounded-md px-2"
-                            v-for="match in matchGroup"
-                        >
-                            <div class="flex justify-center" style="width: 100%;">
-                                <!-- Home Team and Score -->
-                                <div class="flex items-center space-x-2 justify-end" style="width: 45%;">
-                                    <div class="flex items-center gap-2 min-w-0">
-                                        <div class="truncate text-sm font-medium min-w-0">
-                                            {{ match.home_team }}
-                                        </div>
-                                        <img
-                                            :src="match[props.homeCrestField] ?? '/images/default_club_badge.png'"
-                                            alt="Home Team"
-                                            class="w-6 h-6 flex-shrink-0"
-                                        />
-                                    </div>
-                                    <span class="text-md font-bold" 
-                                        :class="!props.notPrediction ? getPredictionColor(match) : ''">
-                                        {{ props.notPrediction ? match.final_home_score : match.predicted_home_score }}
-                                    </span>
-                                </div>
-            
-                                <div class="border-l border-gray-300 h-5 mx-2"></div>
-            
-                                <!-- Away Team and Score -->
-                                <div class="flex items-center space-x-2 justify-start" style="width: 45%;">
-                                    <span class="text-md font-bold" 
-                                        :class="!props.notPrediction ? getPredictionColor(match) : ''">
-                                        {{ props.notPrediction ? match.final_away_score : match.predicted_away_score }}
-                                    </span>
-                                    <div class="flex items-center gap-2 min-w-0">
-                                        <img
-                                            :src="match[props.awayCrestField] ?? '/images/default_club_badge.png'"
-                                            alt="Home Team"
-                                            class="w-6 h-6 flex-shrink-0"
-                                        />
-                                        <div class="truncate text-sm font-medium min-w-0">
-                                            {{ match.away_team }}
-                                        </div>
-                                    </div>
-                                </div>
+                <MatchDay
+                    v-for="(matchGroup, day) in groupedMatches"
+                    :key="day"
+                    :class="'mt-' + props.topMargin"
+                    :label="props.disableTimeHeader ? undefined : String(day)"
+                    :points="dayPoints(matchGroup)"
+                    :oneMatchPerRow="props.oneMatchPerRow"
+                >
+                    <MatchTile
+                        v-for="match in matchGroup"
+                        :key="match.match_id"
+                        :to="props.matchesClickable ? `/match/${match.match_id}` : undefined"
+                        :homeTeam="match.home_team"
+                        :awayTeam="match.away_team"
+                        :homeCrest="match[props.homeCrestField]"
+                        :awayCrest="match[props.awayCrestField]"
+                    >
+                        <template #score>
+                            <HomeAndAwayScore
+                                v-if="props.notPrediction"
+                                :homeScore="match.final_home_score"
+                                :awayScore="match.final_away_score"
+                            />
+                            <HomeAndAwayScore
+                                v-else
+                                :homeScore="match.predicted_home_score"
+                                :awayScore="match.predicted_away_score"
+                                :class="getPredictionColor(match)"
+                            />
+                        </template>
+
+                        <template #detail>
+                            <div class="text-gray-500 text-sm text-center">
+                                <template v-if="!props.disableMatchTime">{{ DateUtils.toTime(match.match_time) }}</template>
                             </div>
-                            
-                            <div class="grid grid-cols-3 w-full items-center mt-1">
-                                <div></div>
+                        </template>
 
-                                <div class="text-gray-500 text-sm text-center" v-if="!props.disableMatchTime">
-                                    {{ DateUtils.toTime(match.match_time) }}
-                                </div>
-
-                                <div class="text-right text-sm font-semibold" :class="getPredictionColor(match)">
-                                    {{ getMatchPoints(match) }}
-                                </div>
+                        <template #points>
+                            <div
+                                v-if="props.groupScoring"
+                                class="text-right text-sm font-semibold"
+                                :class="getPredictionColor(match)"
+                            >
+                                {{ formatPoints(matchPoints(match)) }}
                             </div>
+                        </template>
+                    </MatchTile>
+                </MatchDay>
 
-                            <!-- <div class="justify-between flex gap-8 h-5" v-if="!props.locked">
-                                <div class="flex rounded overflow-hidden items-center flex-start">
-                                    <button @click="updatePrediction(match, 'predicted_home_score', -1)" class="bg-gray-400 text-white px-2 py-0.5">-</button>
-                                    <button @click="updatePrediction(match, 'predicted_home_score', 1)" class="bg-blue-500 text-white px-2 py-0.5">+</button>
-                                </div>
-                                <div class="flex rounded overflow-hidden items-center">
-                                    <button @click="updatePrediction(match, 'predicted_away_score', -1)" class="bg-gray-400 text-white px-2 py-1">-</button>
-                                    <button @click="updatePrediction(match, 'predicted_away_score', 1)" class="bg-blue-500 text-white px-2 py-1">+</button>
-                                </div>
-                            </div> -->
-                        </component>
-                    </div>
+                <div v-if="!props.matches.length && slots.empty" key="empty">
+                    <slot name="empty"></slot>
                 </div>
-            
-                <h3 class="text-lg mt-4" v-if="props.totalPoints">
-                    <span class="font-medium">Total Points:</span> {{ props.totalPoints }}
-                </h3>
 
-                <!-- <template v-if="props.includeSubmitBtn && !props.locked">
-                    <button v-if="!predictionsChanged" class="w-full bg-white ring-2 ring-green-400 py-2 rounded-md mt-5 flex items-center justify-center" disabled>
-                        Predictions Saved ✅
-                    </button>
-                    <button v-else @click="submitPredictions" class="w-full bg-green-600 text-white py-2 rounded-md mt-5 disabled:opacity-50" 
-                        :disabled="isSubmitting || (!predictionsChanged)">
-                        Submit Predictions
-                    </button>
-                </template> -->
+                <router-link
+                    :to="`/gameweek-predictions/${props.gameweekId}`"
+                    v-if="props.locked && props.gameweekId && !slots.headerActionItems"
+                    class="mt-6 w-full flex items-center justify-center
+                        py-2 border border-gray-200 rounded-md
+                        text-sm font-medium text-gray-600
+                        hover:bg-gray-50 hover:text-blue-600 transition"
+                >
+                    View all predictions
+                    <ChevronRightIcon class="size-4 ml-1" />
+                </router-link>
             </template>
         </TransitionGroup>
         <slot></slot>
@@ -121,9 +96,12 @@
 <script setup lang="ts">
 import { computed, ref, useSlots } from 'vue';
 import DateUtils from '../utils/dateUtils';
-import { LockClosedIcon, ChevronDownIcon, ChevronUpIcon } from "@heroicons/vue/24/solid";
+import { LockClosedIcon, ChevronDownIcon, ChevronUpIcon, ChevronRightIcon } from "@heroicons/vue/24/solid";
 import { GroupScoring, Prediction } from '../types';
-import { getPredictionColor } from '../utils/sharedFunctions';
+import { formatPoints, getPredictionColor, getPredictionPoints } from '../utils/sharedFunctions';
+import HomeAndAwayScore from './UI/scoreCard/HomeAndAwayScore.vue';
+import MatchDay from './UI/scoreCard/MatchDay.vue';
+import MatchTile from './UI/scoreCard/MatchTile.vue';
 
 export interface EditedPrediction {
     matchId: string, 
@@ -137,6 +115,8 @@ export interface IProps {
     totalPoints?: number
     topMargin?: number;
     header?: string;
+    /** Makes the header text a link. */
+    headerLink?: string;
     allowCollapse?: boolean;
     showLockedIcon?: boolean;
     oneMatchPerRow?: boolean;
@@ -196,35 +176,10 @@ const toggleMatchesCollapse = () => {
     matchesCollapsed.value = !matchesCollapsed.value;
 }
 
-function getMatchPoints(match: Prediction) {
-    if (!props.groupScoring) { return }
+const matchPoints = (match: Prediction) =>
+    getPredictionPoints(match, match.predicted_home_score, match.predicted_away_score, props.groupScoring);
 
-    if (match.predicted_home_score === undefined || 
-        match.predicted_away_score === undefined || 
-        match.final_home_score === null || 
-        match.final_away_score === null
-    ) {
-        return;
-    }
-
-    const predictedHome = match.predicted_home_score;
-    const predictedAway = match.predicted_away_score;
-    const actualHome = match.final_home_score;
-    const actualAway = match.final_away_score;
-
-    if (predictedHome === actualHome && predictedAway === actualAway) {
-        return `+${props.groupScoring.exact_score_points}`;
-    }
-
-    const predictedWinner = predictedHome > predictedAway ? "home" : predictedAway > predictedHome ? "away" : "draw";
-    const actualWinner = actualHome > actualAway ? "home" : actualAway > actualHome ? "away" : "draw";
-
-    if (predictedWinner === actualWinner) {
-        return `+${props.groupScoring.correct_result_points}`;
-    }
-
-    return props.groupScoring.incorrect_points ? `-${props.groupScoring.incorrect_points}` : null;
-}
+const dayPoints = (matches: Prediction[]) => matches.reduce((total, match) => total + (matchPoints(match) ?? 0), 0);
 
 // Emit event when prediction changes
 const updatePrediction = (match: any, field: string, increment: number) => {

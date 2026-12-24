@@ -15,7 +15,7 @@
                         style="width: 5rem; height: 5rem;"
                         :class="props.achievement.is_unlocked ? 'bg-green-100' : 'bg-gray-300'"
                     >
-                        <template v-if="props.achievement.is_unlocked">
+                        <template v-if="props.achievement.is_unlocked && !isHidden">
                             {{ props.achievement.icon }}
                         </template>
                         <span class="font-bold" v-else>
@@ -56,6 +56,7 @@
 import { ref, computed } from 'vue';
 import "vue3-toastify/dist/index.css";
 import { Achievement } from '../../types';
+import { isAchievementHidden } from '../../utils/achievements';
 import { XMarkIcon } from '@heroicons/vue/24/solid';
 
 const props = defineProps<{
@@ -65,9 +66,7 @@ const props = defineProps<{
 const isVisible = ref<boolean>(false);
 const errorMsg = ref<string>('');
 
-const isHidden = computed(() => {
-    return props.achievement.is_hidden && !props.achievement.is_unlocked;
-});
+const isHidden = computed(() => isAchievementHidden(props.achievement));
 
 const show = () => {
     isVisible.value = true;

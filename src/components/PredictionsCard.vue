@@ -58,117 +58,88 @@
 
             <DeadlineCard :deadline="props.deadline" v-if="props.deadline && !props.locked" />
 
-            <div v-for="(day, dayLabel) in groupedMatches" :key="dayLabel" :class="'mt-' + props.topMargin">
-                <div class="flex justify-between">
-                    <h3 class="text-lg" v-if="!props.disableTimeHeader">
-                        {{ dayLabel }}
-                    </h3>
-                    <span :class="getPointsColor(day.totalPoints)" class="font-semibold" v-if="day.totalPoints">
-                        +{{ day.totalPoints }}pts
-                    </span>
-                </div>
-
-                <div :class="{ 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' : !props.oneMatchPerRow }">
-                    <component
-                        :is="props.matchesClickable ? 'router-link' : 'div'"
-                        :to="props.matchesClickable ? `/match/${match.id}` : undefined"
-                        :key="match.id"
-                        class="flex flex-col items-center py-2 bg-gray-100 border border-gray-150 mt-2 rounded-md px-2"
-                        v-for="match in day.matches"
-                    >
-                        <div class="grid grid-cols-[43%_14%_43%] w-full items-center justify-center">
-                            <div class="flex items-center space-x-2 justify-end">
-                                <div class="flex items-center gap-2 min-w-0">
-                                    <div class="truncate text-m  min-w-0" >
-                                        {{ match.home_team }}
-                                    </div>
-                                    <img
-                                        :src="match.home_team_crest ?? '/images/default_club_badge.png'"
-                                        alt="Home Team"
-                                        class="w-6 h-6 flex-shrink-0"
-                                    />
-                                </div>
+            <MatchDay
+                v-for="(day, dayLabel) in groupedMatches"
+                :key="dayLabel"
+                :class="'mt-' + props.topMargin"
+                :label="props.disableTimeHeader ? undefined : String(dayLabel)"
+                :points="day.totalPoints"
+                :oneMatchPerRow="props.oneMatchPerRow"
+            >
+                <MatchTile
+                    v-for="match in day.matches"
+                    :key="match.id"
+                    :to="props.matchesClickable ? `/match/${match.id}` : undefined"
+                    :homeTeam="match.home_team"
+                    :awayTeam="match.away_team"
+                    :homeCrest="match.home_team_crest"
+                    :awayCrest="match.away_team_crest"
+                >
+                    <template #score>
+                        <Transition name="fade-slide" mode="out-in">
+                            <div :key="topRowKey(match)" class="flex justify-center">
+                                <HomeAndAwayScore
+                                    v-if="topRow(match) === 'final'"
+                                    :homeScore="match.final_home_score"
+                                    :awayScore="match.final_away_score"
+                                />
+                                <HomeAndAwayScore
+                                    v-else-if="topRow(match) === 'member'"
+                                    :homeScore="memberPrediction(match)?.predicted_home_score"
+                                    :awayScore="memberPrediction(match)?.predicted_away_score"
+                                    :class="getPredictionColor(match, memberPrediction(match)?.predicted_home_score, memberPrediction(match)?.predicted_away_score)"
+                                />
+                                <HomeAndAwayScore
+                                    v-else
+                                    :homeScore="predictedHome(match)"
+                                    :awayScore="predictedAway(match)"
+                                    :class="getPredictionColor(match)"
+                                />
                             </div>
+                        </Transition>
+                    </template>
 
-                            <Transition name="fade-slide" mode="out-in">
-                                <div :key="topRowKey(match)" class="flex justify-center">
-                                    <HomeAndAwayScore
-                                        v-if="topRow(match) === 'final'"
-                                        :homeScore="match.final_home_score"
-                                        :awayScore="match.final_away_score"
-                                    />
-                                    <HomeAndAwayScore
-                                        v-else-if="topRow(match) === 'member'"
-                                        :homeScore="memberPrediction(match)?.predicted_home_score"
-                                        :awayScore="memberPrediction(match)?.predicted_away_score"
-                                        :class="getPredictionColor(match, memberPrediction(match)?.predicted_home_score, memberPrediction(match)?.predicted_away_score)"
-                                    />
-                                    <HomeAndAwayScore
-                                        v-else
-                                        :homeScore="predictedHome(match)"
-                                        :awayScore="predictedAway(match)"
-                                        :class="getPredictionColor(match)"
-                                    />
-                                </div>
-                            </Transition>
-
-                            <div class="flex items-center space-x-2 justify-start">
-                                <div class="flex items-center gap-2 min-w-0">
-                                    <img
-                                        :src="match.away_team_crest ?? '/images/default_club_badge.png'"
-                                        alt="Away Team"
-                                        class="w-6 h-6 flex-shrink-0"
-                                    />
-                                    <div class="truncate text-m min-w-0">
-                                        {{ match.away_team }}
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Match Time / Prediction scores -->
-                        <div class="grid grid-cols-[43%_14%_43%] w-full items-center mt-1" style="min-height: 1.5rem;">
-                            <div></div>
-                            <Transition name="fade-slide" mode="out-in">
-                                <div
-                                    :key="String(topRow(match) !== 'mine')"
-                                    class="flex justify-center"
-                                >
-                                    <HomeAndAwayScore
-                                        v-if="topRow(match) !== 'mine'"
-                                        :homeScore="predictedHome(match)"
-                                        :awayScore="predictedAway(match)"
-                                        :class="getPredictionColor(match)"
-                                    />
-                                    <div v-else-if="!props.disableMatchTime" class="text-gray-500 text-sm text-center">
-                                        {{ DateUtils.toTime(match.match_time) }}
-                                    </div>
-                                </div>
-                            </Transition>
+                    <template #detail>
+                        <Transition name="fade-slide" mode="out-in">
                             <div
-                                v-if="props.groupScoring"
-                                class="text-right text-sm font-semibold"
-                                :class="getPredictionColor(match)"
+                                :key="String(topRow(match) !== 'mine')"
+                                class="flex justify-center"
                             >
-                                <template v-if="matchPoints(match) !== null">
-                                    {{ matchPoints(match)! > 0 ? `+${matchPoints(match)}` : matchPoints(match) }}
-                                </template>
+                                <HomeAndAwayScore
+                                    v-if="topRow(match) !== 'mine'"
+                                    :homeScore="predictedHome(match)"
+                                    :awayScore="predictedAway(match)"
+                                    :class="getPredictionColor(match)"
+                                />
+                                <div v-else-if="!props.disableMatchTime" class="text-gray-500 text-sm text-center">
+                                    {{ DateUtils.toTime(match.match_time) }}
+                                </div>
                             </div>
-                        </div>
+                        </Transition>
+                    </template>
 
-                        <div class="justify-between flex gap-8 h-5" v-if="isEditable(match)">
-                            <div class="flex rounded overflow-hidden items-center flex-start">
-                                <button @click.prevent="changePrediction(match, 'predicted_home_score', -1)" class="bg-gray-400 text-white px-2 py-0.5">-</button>
-                                <button @click.prevent="changePrediction(match, 'predicted_home_score', 1)" class="bg-blue-500 text-white px-2 py-0.5">+</button>
-                            </div>
-                            <div class="flex rounded overflow-hidden items-center">
-                                <button @click.prevent="changePrediction(match, 'predicted_away_score', -1)" class="bg-gray-400 text-white px-2 py-1">-</button>
-                                <button @click.prevent="changePrediction(match, 'predicted_away_score', 1)" class="bg-blue-500 text-white px-2 py-1">+</button>
-                            </div>
+                    <template #points>
+                        <div
+                            v-if="props.groupScoring"
+                            class="text-right text-sm font-semibold"
+                            :class="getPredictionColor(match)"
+                        >
+                            {{ formatPoints(matchPoints(match)) }}
                         </div>
-                    </component>
-                </div>
-            </div>
+                    </template>
+
+                    <div class="justify-between flex gap-8 h-5" v-if="isEditable(match)">
+                        <div class="flex rounded overflow-hidden items-center flex-start">
+                            <button @click.prevent="changePrediction(match, 'predicted_home_score', -1)" class="bg-gray-400 text-white px-2 py-0.5">-</button>
+                            <button @click.prevent="changePrediction(match, 'predicted_home_score', 1)" class="bg-blue-500 text-white px-2 py-0.5">+</button>
+                        </div>
+                        <div class="flex rounded overflow-hidden items-center">
+                            <button @click.prevent="changePrediction(match, 'predicted_away_score', -1)" class="bg-gray-400 text-white px-2 py-1">-</button>
+                            <button @click.prevent="changePrediction(match, 'predicted_away_score', 1)" class="bg-blue-500 text-white px-2 py-1">+</button>
+                        </div>
+                    </div>
+                </MatchTile>
+            </MatchDay>
 
             <template v-if="props.includeSubmitBtn && !props.locked && editableMatches.length > 0">
                 <button
@@ -235,6 +206,9 @@ import HomeAndAwayScore from './UI/scoreCard/HomeAndAwayScore.vue';
 import DeadlineCard from './UI/DeadlineCard.vue';
 import type { GroupScoring } from '../types';
 import { submitPredictions } from '../api/actions';
+import { formatPoints, getPredictionColor, getPredictionPoints } from '../utils/sharedFunctions';
+import MatchDay from './UI/scoreCard/MatchDay.vue';
+import MatchTile from './UI/scoreCard/MatchTile.vue';
 
 export interface MyGameweekMatch {
     id: string;
@@ -429,23 +403,8 @@ async function submit() {
     }
 }
 
-function matchPoints(match: MyGameweekMatch): number | null {
-    const home = predictedHome(match);
-    const away = predictedAway(match);
-    if (!props.groupScoring || !isFinished(match) || home === undefined || away === undefined) return null;
-
-    const actualHome = match.final_home_score!;
-    const actualAway = match.final_away_score!;
-    if (home === actualHome && away === actualAway) {
-        return props.groupScoring.exact_score_points;
-    }
-    if (outcome(home, away) === outcome(actualHome, actualAway)) {
-        return props.groupScoring.correct_result_points;
-    }
-    return props.groupScoring.incorrect_points ? -props.groupScoring.incorrect_points : 0;
-}
-
-const outcome = (home: number, away: number) => home > away ? 'home' : away > home ? 'away' : 'draw';
+const matchPoints = (match: MyGameweekMatch) =>
+    getPredictionPoints(match, predictedHome(match), predictedAway(match), props.groupScoring);
 
 const groupedMatches = computed(() => {
     const days: Record<string, { matches: MyGameweekMatch[]; totalPoints: number }> = {};
@@ -459,28 +418,6 @@ const groupedMatches = computed(() => {
     return days;
 });
 
-function getPointsColor(points: number) {
-    if (points == 0) { return 'text-red-500'; }
-    if (points > 0) { return 'text-green-500'; }
-}
-
-/** Colour of a prediction (mine by default) by how it compares to the final score. */
-function getPredictionColor(
-    match: MyGameweekMatch,
-    home: number | null | undefined = predictedHome(match),
-    away: number | null | undefined = predictedAway(match),
-) {
-    if (home == null || away == null || !isFinished(match)) {
-        return "text-gray-600";
-    }
-    if (home === match.final_home_score && away === match.final_away_score) {
-        return "text-green-500";
-    }
-    if (outcome(home, away) === outcome(match.final_home_score!, match.final_away_score!)) {
-        return "text-amber-500";
-    }
-    return "text-red-500";
-}
 </script>
 
 <style scoped>

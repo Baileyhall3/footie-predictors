@@ -53,7 +53,7 @@
             <!-- Could be made sticky to bottom of page? -->
             <div class="grid-footer" v-if="!props.hideFooter">
                 <p class="text-gray-500 py-2">
-                    Showing {{ visibleData.length }} of {{ gridState.recordCount }} records
+                    Showing {{ visibleData.length }} of {{ props.data.length }} records
                 </p>
                 <button type="button" @click="load()" title="Reload grid">
                     <ArrowPathIcon class="size-5 ms-4" />
@@ -77,7 +77,7 @@ import type { SortOrder } from '../SortButton.vue';
 import { registerColumns } from './columns';
 import GridHeader from './GridHeader.vue';
 import type { GridFilterState } from './filters';
-import { gridFilterState } from './filters';
+import { createGridFilterState } from './filters';
 import type { GridColProps } from './GridCol.vue';
 import { ArrowPathIcon } from '@heroicons/vue/24/solid';
 import { DocumentChartBarIcon } from '@heroicons/vue/24/outline';
@@ -199,7 +199,7 @@ const gridState = reactive<GridState>({
         visibleRecordsCount: props.recordLimit ?? 100,
         disableActiveCell: props.disableActiveCell ?? false
     },
-    filterState: gridFilterState,
+    filterState: createGridFilterState(),
     loading: false,
     load: load,
     handleSort: handleSort,
@@ -224,7 +224,7 @@ const sortedData = computed(() => {
 
     if (!gridState.currentSortField || !gridState.currentSortOrder) return data;
 
-    return [...props.data].sort((a, b) => {
+    return [...data].sort((a, b) => {
         const valA = a[gridState.currentSortField!];
         const valB = b[gridState.currentSortField!];
 
