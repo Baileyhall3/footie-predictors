@@ -1,5 +1,6 @@
 import { createApp } from 'vue';
 import { createHead } from '@vueuse/head';
+import { Capacitor } from '@capacitor/core';
 import './assets/tailwind.css';
 import '@fortawesome/fontawesome-free/css/all.min.css';
 import { userStore } from './store/userStore';
@@ -11,6 +12,14 @@ import DatePicker from 'primevue/datepicker';
 import '@primevue/themes/aura'
 import 'primeicons/primeicons.css';
 
+
+// The native apps never need zooming, and iOS otherwise zooms in when focusing an input with
+// small text. The website keeps zoom for accessibility, so this is not set in index.html.
+if (Capacitor.isNativePlatform()) {
+  document
+    .querySelector('meta[name="viewport"]')
+    ?.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover');
+}
 
 // Create a global auth state flag
 let authInitialized = false;

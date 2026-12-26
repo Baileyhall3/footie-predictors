@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Stop rapid taps (e.g. the score +/- buttons) triggering double-tap zoom. Pinch zoom still works. */
+html {
+  touch-action: manipulation;
+}
+
 .dropdown-item {
   @apply block w-full text-left px-4 py-2 text-sm hover:bg-gray-200 disabled:opacity-50;
 }
