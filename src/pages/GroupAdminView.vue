@@ -110,7 +110,7 @@
                                         <UsernameDisplay :user="row" :currentUserId="userStore.user?.id" />
                                     </template>
                                 </GridCol>
-                                <GridCol field="admin_announcement" colName="Admin Announcement" width="60px" colTitle="Total Points" sortable type="string" align-content="center">
+                                <GridCol field="admin_announcement" colName="AA" width="60px" colTitle="Admin Announcement" sortable type="string" align-content="center">
                                     <template #display="{ row }">
                                         <BellIcon 
                                             class="size-5" 
@@ -122,7 +122,7 @@
                                         />
                                     </template>
                                 </GridCol>
-                                <GridCol field="gameweek_created" colName="Gameweek Created" width="60px" colTitle="Total Points" sortable type="string" align-content="center">
+                                <GridCol field="gameweek_created" colName="GC" width="60px" colTitle="Gameweek Created" sortable type="string" align-content="center">
                                     <template #display="{ row }">
                                         <BellIcon 
                                             class="size-5" 
@@ -134,7 +134,7 @@
                                         />
                                     </template>
                                 </GridCol>
-                                <GridCol field="gameweek_deadline" colName="Gameweek Deadline" width="60px" colTitle="Total Points" sortable type="string" align-content="center">
+                                <GridCol field="gameweek_deadline" colName="GD" width="60px" colTitle="Gameweek Deadline" sortable type="string" align-content="center">
                                     <template #display="{ row }">
                                         <BellIcon 
                                             class="size-5" 
@@ -146,7 +146,7 @@
                                         />
                                     </template>
                                 </GridCol>
-                                <GridCol field="gameweek_finished" colName="Gameweek Finished" width="60px" colTitle="Total Points" sortable type="string" align-content="center">
+                                <GridCol field="gameweek_finished" colName="GF" width="60px" colTitle="Gameweek Finished" sortable type="string" align-content="center">
                                     <template #display="{ row }">
                                         <BellIcon 
                                             class="size-5" 
@@ -158,7 +158,7 @@
                                         />
                                     </template>
                                 </GridCol>
-                                <GridCol field="predictions_reminder" colName="Predictions Reminder" width="60px" colTitle="Total Points" sortable type="string" align-content="center">
+                                <GridCol field="predictions_reminder" colName="PR" width="60px" colTitle="Predictions Reminder" sortable type="string" align-content="center">
                                     <template #display="{ row }">
                                         <BellIcon 
                                             class="size-5" 

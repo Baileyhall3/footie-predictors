@@ -65,8 +65,28 @@
                 >
                     <DocumentChartBarIcon class="size-5 ms-2" />
                 </button>
+                <button v-if="columnKey.length"
+                    type="button"
+                    @click="toggleColumnKey"
+                    title="Column key"
+                    aria-label="Column key"
+                    :aria-expanded="showColumnKey"
+                >
+                    <InformationCircleIcon class="size-5 ms-2" :class="{ 'text-green-600': showColumnKey }" />
+                </button>
             </div>
         </div>
+
+        <!-- Column key, outside .data-grid so it doesn't scroll sideways with the table -->
+        <dl v-if="showColumnKey && !props.hideFooter" 
+            ref="columnKeyRef" 
+            class="grid grid-cols-2 gap-x-4 gap-y-1 px-3 py-2 text-sm"
+        >
+            <div v-for="col in columnKey" :key="col.field" class="flex gap-2">
+                <dt class="font-semibold w-7 shrink-0">{{ col.colName }}</dt>
+                <dd class="text-gray-500">{{ col.colTitle }}</dd>
+            </div>
+        </dl>
     </div>
 </template>
 
@@ -80,7 +100,7 @@ import type { GridFilterState } from './filters';
 import { createGridFilterState } from './filters';
 import type { GridColProps } from './GridCol.vue';
 import { ArrowPathIcon } from '@heroicons/vue/24/solid';
-import { DocumentChartBarIcon } from '@heroicons/vue/24/outline';
+import { DocumentChartBarIcon, InformationCircleIcon } from '@heroicons/vue/24/outline';
 import { exportToExcel } from './grid.ts';
 import type { GridExportOptions } from './grid.ts';
 import LoadingContainer from '../../LoadingContainer.vue';
@@ -261,6 +281,18 @@ if (slots.columns) {
     initialColumns = registerColumns(vNodes);
     gridState.columns = initialColumns;
     console.log('colsss: ', initialColumns)
+}
+
+/** Columns whose full name differs from the header text */
+const columnKey = initialColumns.filter(col => col.colTitle && col.colTitle !== col.colName);
+const showColumnKey = ref(false);
+const columnKeyRef = ref<HTMLElement>();
+
+async function toggleColumnKey() {
+    showColumnKey.value = !showColumnKey.value;
+    await nextTick();
+    // The key opens below the footer, which may be at the bottom of the screen
+    columnKeyRef.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 const recordsNotLoaded = computed(() => {

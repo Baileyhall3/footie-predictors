@@ -7,11 +7,14 @@
                 }"
             >
                 <div :title="col.colTitle ?? col.colName" class="relative">
-                    <div class="flex items-center justify-between select-none truncate">
-                        <component :is="col.headerSlot ? col.headerSlot : 'span'" v-if="col.headerSlot" />
-                        <template v-else>
-                            {{ col.colName }}
-                        </template>
+                    <!-- No truncate/overflow-hidden on this row: it would clip the sort dropdown -->
+                    <div class="flex items-center justify-between select-none">
+                        <div class="min-w-0 truncate">
+                            <component :is="col.headerSlot" v-if="col.headerSlot" />
+                            <template v-else>
+                                {{ col.colName }}
+                            </template>
+                        </div>
                         <SortButton 
                             v-if="col.sortable" 
                             :currentSort="gridState?.currentSortField === col.field ? gridState.currentSortOrder : null" 
